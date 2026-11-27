@@ -79,7 +79,22 @@ def render_drift_report_md(bundle: RunBundle) -> str:
 def render_changelog_md(bundle: RunBundle) -> str:
     lines = ["## Unreleased", ""]
     lines += [f"- {entry.text}" for entry in bundle.merged.changelog]
-    if not bundle.merged.changelog:
+    # Deterministic line for every user-facing, non-rejected finding the model
+    # did not write an entry for (models omit the changelog list at times).
+    written = {entry.finding_id for entry in bundle.merged.changelog}
+    items = {item.finding_id: item for item in bundle.items}
+    noun = {"public_export": "public API", "cli_subcommand": "CLI subcommand",
+            "cli_flag": "CLI flag"}
+    for assessment in bundle.merged.assessments:
+        item = items.get(assessment.finding_id)
+        if item is None or not assessment.user_facing or assessment.finding_id in written:
+            continue
+        what = f"{noun.get(item.surface, item.surface)} `{item.symbol}`"
+        if item.change == "removed":
+            lines.append(f"- **Breaking:** Removed {what}.")
+        else:
+            lines.append(f"- Added {what}.")
+    if len(lines) == 2:
         lines.append("- No user-facing changes detected.")
     return "\n".join(lines) + "\n"
 
