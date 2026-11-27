@@ -115,6 +115,9 @@ def test_analyst_prose_reply_gets_one_json_repair(fakes, monkeypatch):
     assert len(analysis.edits) == 2
     assert [r["name"] for r in telemetry["runs"]] == ["analyst", "analyst_json_repair"]
     assert "ONLY the JSON object" in prompts[0] and "ONLY the JSON object" in prompts[1]
+    # Self-contained: session history does not carry the first payload (live F-013).
+    assert '"finding_id":"F01"' in prompts[1]
+    assert "| ID | table |" in prompts[1]
 
 
 def test_budget_counts_repair_runs(fakes):

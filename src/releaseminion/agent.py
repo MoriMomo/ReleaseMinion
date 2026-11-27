@@ -266,13 +266,18 @@ def run_analysis(
                 "analyst", analyst, "Analyze these drift items:\n" + payload + _JSON_ONLY
             )
         except openminion.AgentOutputValidationError as exc:
-            # Live DeepSeek sometimes answers in a Markdown table despite output_type;
-            # ask once, in the same session, to restate that answer as the JSON shape.
-            telemetry["analyst_prose_reply"] = (exc.raw_text or "")[:500]
+            # Live DeepSeek sometimes answers in a Markdown table despite output_type.
+            # Ask once to restate it as JSON; the prompt is self-contained because the
+            # session history does not carry the first (large) payload forward.
+            prose = (exc.raw_text or "")[:12000]
+            telemetry["analyst_prose_reply"] = prose[:500]
             reply = _timed(
                 "analyst_json_repair",
                 analyst,
-                "Your previous reply was not JSON. Restate that same analysis now."
+                "Drift items:\n" + payload
+                + "\n\nYour analysis of these items (not in the required format):\n"
+                + prose
+                + "\n\nRestate exactly that analysis as the required JSON object."
                 + _JSON_ONLY,
             )
         analysis = _renumber_edits(reply.output)
