@@ -22,6 +22,8 @@ from .collectors import RefFacts, _git, _GitError, _list_files, _read_blobs
 from .delta import DriftReport
 
 _ROOT_DOCS = ("README.md", "CHANGELOG.md")
+# History, not documentation: counts as "documented", never stale or an edit target.
+_HISTORY_DOCS = frozenset({"CHANGELOG.md"})
 _BACKTICK_SPAN = re.compile(r"`([^`\n]+)`")
 _MAX_HIT_TEXT = 200
 
@@ -51,34 +53,47 @@ def collect_doc_texts(repo: str, ref: str, docs_root: str = "docs") -> dict[str,
     return _read_blobs(repo, ref, paths)
 
 
-def _line_matches(surface: str, symbol: str, line: str) -> bool:
+_FLAG_TOKEN = re.compile(r"(?<![A-Za-z0-9-])(--[A-Za-z0-9][A-Za-z0-9-]*)")
+_CALL_TOKEN = re.compile(r"(?<![A-Za-z0-9_])([A-Za-z_][A-Za-z0-9_]*)\(")
+_SPAN_NAME = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)(\(.*\))?")
+_SPAN_WORD = re.compile(r"(?<![A-Za-z0-9_-])([A-Za-z0-9_][A-Za-z0-9_-]*)")
+
+
+def _mention_tokens(surface: str, line: str) -> set[str]:
+    """Every symbol this line literally mentions on ``surface`` (one regex pass)."""
     if surface == "cli_flag":
-        pattern = r"(?<![A-Za-z0-9-])" + re.escape(symbol) + r"(?![A-Za-z0-9-])"
-        return re.search(pattern, line) is not None
+        return set(_FLAG_TOKEN.findall(line))
     if surface == "public_export":
-        sym = re.escape(symbol)
-        if re.search(r"(?<![A-Za-z0-9_])" + sym + r"\(", line):
-            return True
-        return any(
-            re.fullmatch(sym + r"(\(.*\))?", span.strip())
-            for span in _BACKTICK_SPAN.findall(line)
-        )
+        tokens = set(_CALL_TOKEN.findall(line))
+        for span in _BACKTICK_SPAN.findall(line):
+            match = _SPAN_NAME.fullmatch(span.strip())
+            if match:
+                tokens.add(match.group(1))
+        return tokens
     if surface == "cli_subcommand":
-        word = r"(?<![A-Za-z0-9_-])" + re.escape(symbol) + r"(?![A-Za-z0-9_-])"
-        return any(re.search(word, span) for span in _BACKTICK_SPAN.findall(line))
-    return False
+        return {w for span in _BACKTICK_SPAN.findall(line) for w in _SPAN_WORD.findall(span)}
+    return set()
+
+
+def _index(docs: dict[str, str], surface: str) -> list[tuple[str, int, str, set[str]]]:
+    return [
+        (path, number, line, _mention_tokens(surface, line))
+        for path in sorted(docs)
+        for number, line in enumerate(docs[path].splitlines(), start=1)
+    ]
+
+
+def _hits_from_index(index, symbol: str) -> list[DocHit]:
+    return [
+        DocHit(path=path, line=number, text=line.strip()[:_MAX_HIT_TEXT])
+        for path, number, line, tokens in index
+        if symbol in tokens
+    ]
 
 
 def find_mentions(docs: dict[str, str], surface: str, symbol: str) -> list[DocHit]:
     """Every line in ``docs`` that literally mentions ``symbol`` on ``surface``."""
-    hits: list[DocHit] = []
-    for path in sorted(docs):
-        for number, line in enumerate(docs[path].splitlines(), start=1):
-            if _line_matches(surface, symbol, line):
-                hits.append(
-                    DocHit(path=path, line=number, text=line.strip()[:_MAX_HIT_TEXT])
-                )
-    return hits
+    return _hits_from_index(_index(docs, surface), symbol)
 
 
 def _head_items(head: RefFacts, surface: str) -> list[str]:
@@ -89,15 +104,16 @@ def _head_items(head: RefFacts, surface: str) -> list[str]:
     }.get(surface, [])
 
 
-def _candidate_doc(
-    docs: dict[str, str], head: RefFacts, surface: str, symbol: str
-) -> str | None:
+def _candidate_doc(index, head: RefFacts, surface: str, symbol: str) -> str | None:
+    """Doc with the most mentions of *other* head items on the same surface."""
+    others = set(_head_items(head, surface)) - {symbol}
     counts: dict[str, int] = {}
-    for other in _head_items(head, surface):
-        if other == symbol:
+    for path, _number, _line, tokens in index:
+        if path in _HISTORY_DOCS:
             continue
-        for hit in find_mentions(docs, surface, other):
-            counts[hit.path] = counts.get(hit.path, 0) + 1
+        found = len(tokens & others)
+        if found:
+            counts[path] = counts.get(path, 0) + found
     if not counts:
         return None
     return min(counts, key=lambda p: (-counts[p], p))
@@ -107,18 +123,21 @@ def cross_check(
     report: DriftReport, head: RefFacts, head_docs: dict[str, str]
 ) -> list[DocFinding]:
     """Locate doc drift for each code-surface finding in ``report`` (not mutated)."""
+    indexes: dict[str, list] = {}
     results: list[DocFinding] = []
     for finding in report.findings:
         if finding.surface == "doc_symbol_ref":
             continue
-        hits = find_mentions(head_docs, finding.surface, finding.symbol)
-        if finding.change == "removed" and hits:
+        index = indexes.setdefault(finding.surface, _index(head_docs, finding.surface))
+        hits = _hits_from_index(index, finding.symbol)
+        stale = [h for h in hits if h.path not in _HISTORY_DOCS]
+        if finding.change == "removed" and stale:
             results.append(
                 DocFinding(
                     kind="stale_doc_ref",
                     surface=finding.surface,
                     symbol=finding.symbol,
-                    hits=hits,
+                    hits=stale,
                 )
             )
         elif finding.change == "added" and not hits:
@@ -128,7 +147,7 @@ def cross_check(
                     surface=finding.surface,
                     symbol=finding.symbol,
                     candidate_doc=_candidate_doc(
-                        head_docs, head, finding.surface, finding.symbol
+                        index, head, finding.surface, finding.symbol
                     ),
                 )
             )

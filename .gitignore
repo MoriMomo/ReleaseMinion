@@ -17,3 +17,4 @@ reports/
 
 # Local graphify knowledge-graph output
 graphify-out/
+artifacts/

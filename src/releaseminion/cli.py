@@ -217,6 +217,111 @@ def verdict(
             _console.print(f"  - {item}")
 
 
+@app.command()
+def analyze(
+    base: str = typer.Argument(..., help="Base git ref (the older side)."),
+    head: str = typer.Argument(..., help="Head git ref (the newer side)."),
+    repo: str = _repo_arg(),
+    package_root: str = typer.Option("src/openminion", "--package-root"),
+    docs_root: str = typer.Option("docs", "--docs-root"),
+    max_findings: int = typer.Option(10, "--max-findings", min=1, max=50),
+    max_model_requests: int = typer.Option(
+        8, "--max-model-requests", min=1, max=30,
+        help="Cap on agent runs (analyst=1, +1 with --verify). Tool rounds are measured, not capped.",
+    ),
+    agent_id: str = typer.Option("releaseminion", "--agent"),
+    verify: bool = typer.Option(False, "--verify", help="Run the verifier subagent."),
+    out: Path = typer.Option(Path("artifacts"), "--out", help="Artifacts root folder."),
+    as_json: bool = typer.Option(False, "--json", help="Print merged result as JSON."),
+) -> None:
+    """Find code-vs-docs drift, draft fixes with the agent, verify, write artifacts."""
+    from . import agent as _agent
+    from .artifacts import RunBundle, new_run_id, write_run
+    from .collectors import _git, _read_blobs
+    from .crosscheck import collect_doc_texts, cross_check
+    from .doc_tools import make_read_tools
+    from .merge import MergedResult, merge
+    from .patcher import build_patch
+    from .schemas import build_items
+
+    scope = CollectorScopeConfig(
+        max_findings=max_findings, max_model_requests=max_model_requests
+    )
+    try:
+        base_facts = collect_ref_facts(repo, base, package_root=package_root, docs_root=docs_root)
+        head_facts = collect_ref_facts(repo, head, package_root=package_root, docs_root=docs_root)
+        head_commit = _git(repo, "rev-parse", f"{head}^{{commit}}").strip()
+        report = compute_drift(base_facts, head_facts, max_findings=scope.max_findings)
+        head_docs = collect_doc_texts(repo, head, docs_root)
+    except _GitError as exc:
+        _console.print(f"[red]git error:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    items = build_items(report, cross_check(report, head_facts, head_docs))
+    run_id = new_run_id()
+    bundle = RunBundle(
+        run_id=run_id, repo=str(Path(repo).resolve()), base_ref=base, head_ref=head,
+        head_commit=head_commit, drift=report, items=items, merged=MergedResult(items=items),
+    )
+
+    if items:
+        from openminion import AgentOutputValidationError, ProviderError
+
+        tools = make_read_tools(repo, base, head, package_root, docs_root)
+        try:
+            analysis, verifier, telemetry = _agent.run_analysis(
+                items, tools, agent_id=agent_id, session_id=f"releaseminion-{run_id}",
+                verify=verify, max_model_requests=scope.max_model_requests,
+            )
+        except _agent.ModelRequestBudgetError as exc:
+            _console.print(f"[red]budget exceeded:[/red] {exc}")
+            raise typer.Exit(code=1) from exc
+        except AgentOutputValidationError as exc:
+            _console.print("[yellow]model returned non-schema output:[/yellow]")
+            _console.print(exc.raw_text)
+            raise typer.Exit(code=2) from exc
+        except ProviderError as exc:
+            _console.print(f"[red]provider error:[/red] {exc.code}: {exc.message}")
+            raise typer.Exit(code=1) from exc
+
+        merged = merge(items, analysis, verifier)
+        targets = sorted({e.target_file for e in merged.accepted_edits})
+        patch, rejected = build_patch(merged.accepted_edits, _read_blobs(repo, head, targets))
+        merged.dropped.update(rejected)
+        merged.accepted_edits = [e for e in merged.accepted_edits if e.edit_id not in rejected]
+        bundle.analysis, bundle.verifier, bundle.merged = analysis, verifier, merged
+        bundle.patch, bundle.telemetry = patch, telemetry
+
+    run_dir = out / run_id
+    write_run(run_dir, bundle)
+
+    if as_json:
+        typer.echo(bundle.merged.model_dump_json(indent=2))
+        return
+    if not items:
+        _console.print(f"[green]no drift[/green] between {base} and {head}. Run: {run_dir}")
+        return
+    verdicts = {v.finding_id: v.verdict for v in (bundle.verifier.findings if bundle.verifier else [])}
+    severity = {a.finding_id: a.severity for a in bundle.merged.assessments}
+    edit_count: dict[str, int] = {}
+    for e in bundle.merged.accepted_edits:
+        edit_count[e.finding_id] = edit_count.get(e.finding_id, 0) + 1
+    table = Table(title=f"Analysis {base} -> {head}  (run {run_id})")
+    for column in ("ID", "Surface", "Change", "Symbol", "Doc status", "Severity", "Verifier", "Edits"):
+        table.add_column(column)
+    for item in items:
+        table.add_row(
+            item.finding_id, item.surface, item.change, item.symbol, item.kind or "-",
+            severity.get(item.finding_id, "-"), verdicts.get(item.finding_id, "unverified"),
+            str(edit_count.get(item.finding_id, 0)),
+        )
+    _console.print(table)
+    _console.print(
+        f"{len(bundle.merged.accepted_edits)} edit(s) ready, {len(bundle.merged.dropped)} dropped. "
+        f"Artifacts: {run_dir}"
+    )
+
+
 def main() -> None:
     app()
 

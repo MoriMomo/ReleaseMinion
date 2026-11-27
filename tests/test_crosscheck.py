@@ -49,6 +49,51 @@ def test_readme_and_changelog_scanned(tiny_repo):
     assert "docs/guide.md" in docs
 
 
+def test_candidate_doc_scales_to_large_surfaces():
+    """Regression: real OpenMinion has ~6.7k exports; candidate lookup was O(n·lines)."""
+    import time
+
+    from releaseminion.collectors import RefFacts
+    from releaseminion.delta import DriftReport, Finding
+
+    exports = [f"sym_{i}" for i in range(5000)]
+    docs = {f"docs/d{j}.md": "\n".join(f"Use `sym_{i}` here." for i in range(j, 5000, 40))
+            for j in range(40)}
+    head = RefFacts(ref="h", package_root="p", public_exports=exports + ["brand_new"])
+    report = DriftReport(base_ref="b", head_ref="h", findings=[
+        Finding(surface="public_export", change="added", symbol="brand_new", severity=3)])
+    start = time.perf_counter()
+    (finding,) = cross_check(report, head, docs)
+    assert time.perf_counter() - start < 3.0
+    assert finding.candidate_doc == "docs/d0.md"
+
+
+def _one(surface, change, symbol, docs, head_exports=()):
+    from releaseminion.collectors import RefFacts
+    from releaseminion.delta import DriftReport, Finding
+
+    head = RefFacts(ref="h", package_root="p", public_exports=list(head_exports))
+    report = DriftReport(base_ref="b", head_ref="h", findings=[
+        Finding(surface=surface, change=change, symbol=symbol, severity=3)])
+    return cross_check(report, head, docs)
+
+
+def test_changelog_history_not_stale():
+    docs = {"CHANGELOG.md": "- Added `old_fn`.\n", "docs/a.md": "nothing\n"}
+    assert _one("public_export", "removed", "old_fn", docs) == []
+
+
+def test_changelog_mention_counts_as_documented():
+    docs = {"CHANGELOG.md": "- Added `new_fn`.\n"}
+    assert _one("public_export", "added", "new_fn", docs) == []
+
+
+def test_changelog_never_candidate():
+    docs = {"CHANGELOG.md": "`a` `b` `c`\n", "docs/api.md": "`a`\n"}
+    (finding,) = _one("public_export", "added", "new_fn", docs, head_exports=["a", "b", "c"])
+    assert finding.candidate_doc == "docs/api.md"
+
+
 def test_existing_drift_unchanged(tiny_repo):
     report, head, docs = _run(tiny_repo)
     before = report.model_dump_json()
