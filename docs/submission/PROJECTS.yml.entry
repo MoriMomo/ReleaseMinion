@@ -1,0 +1,8 @@
+- name: releaseminion
+  category: apps
+  owner: "@<your-github-handle>"
+  collaborators: []
+  status: active
+  created: 2026-11-22
+  version: v0.1.0
+  tags: [openminion, release, docs-drift, agent, hackathon-5]
