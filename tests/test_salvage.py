@@ -35,3 +35,15 @@ def test_salvage_verifier_items_shape():
     report = salvage_verifier(raw)
     assert report.findings[0].verdict == "REJECTED"
     assert report.edits[0].edit_id == "E01"
+
+
+def test_salvage_hybrid_assessments_with_nested_edits():
+    """Live shape #2: canonical 'assessments' key, but edits nested per assessment."""
+    raw = ('releaseminion: {"assessments":[{"finding_id":"F01","user_facing":false,'
+           '"severity":"low","note":"internal"},{"finding_id":"F03","user_facing":true,'
+           '"severity":"medium","note":"n","edits":[{"file":"docs/a.md","old_text":"x",'
+           '"new_text":"y","rationale":"r"}]}],"changelog":[{"finding_id":"F03","text":"Added."}]}')
+    result = salvage_analysis(raw)
+    assert [e.target_file for e in result.edits] == ["docs/a.md"]
+    assert result.edits[0].finding_id == "F03"
+    assert [c.text for c in result.changelog] == ["Added."]

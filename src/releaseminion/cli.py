@@ -281,8 +281,12 @@ def analyze(
             _console.print(f"[red]budget exceeded:[/red] {exc}")
             raise typer.Exit(code=1) from exc
         except AgentOutputValidationError as exc:
+            failed = out / run_id
+            failed.mkdir(parents=True, exist_ok=True)
+            (failed / "failed_reply.txt").write_text(exc.raw_text or "", encoding="utf-8")
             _console.print("[yellow]model returned non-schema output:[/yellow]")
             _console.print(exc.raw_text)
+            _console.print(f"Full reply saved: {failed / 'failed_reply.txt'}")
             raise typer.Exit(code=2) from exc
         except ProviderError as exc:
             _console.print(f"[red]provider error:[/red] {exc.code}: {exc.message}")

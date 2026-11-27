@@ -69,13 +69,11 @@ def salvage_analysis(raw: str) -> AnalysisResult | None:
     if data is None:
         return None
     try:
-        if "assessments" in data:
-            return AnalysisResult.model_validate(data)
-        items = data.get("items")
-        if not isinstance(items, list) or not items:
+        entries = data.get("assessments", data.get("items"))
+        if not isinstance(entries, list) or not entries:
             return None
         assessments, edits, changelog = [], [], []
-        for item in items:
+        for item in entries:
             finding_id = item["finding_id"]
             assessments.append(
                 {key: item.get(key) for key in ("finding_id", "user_facing", "severity", "note")}
@@ -83,6 +81,10 @@ def salvage_analysis(raw: str) -> AnalysisResult | None:
             for raw_edit in item.get("edits") or []:
                 edits.append(_edit(raw_edit, finding_id, len(edits) + 1))
             changelog += _changelog(item.get("changelog"), finding_id)
+        for raw_edit in data.get("edits") or []:
+            edits.append(_edit(raw_edit, raw_edit.get("finding_id", ""), len(edits) + 1))
+        for entry in data.get("changelog") or []:
+            changelog += _changelog(entry, entry.get("finding_id", "") if isinstance(entry, dict) else "")
         return AnalysisResult.model_validate(
             {"assessments": assessments, "edits": edits, "changelog": changelog}
         )
