@@ -1,0 +1,51 @@
+{
+  "findings": [
+    {
+      "finding_id": "F01",
+      "verdict": "CONFIRMED",
+      "reason": "README and guide still instruct users to use the removed public export connect_legacy, so user-facing docs are stale."
+    },
+    {
+      "finding_id": "F02",
+      "verdict": "CONFIRMED",
+      "reason": "stream_events is a new public export yet the API doc omits it, a genuine user-facing documentation gap."
+    },
+    {
+      "finding_id": "F03",
+      "verdict": "CONFIRMED",
+      "reason": "docs/cli.md still shows the removed --timeout flag in a user-facing CLI example."
+    },
+    {
+      "finding_id": "F04",
+      "verdict": "CONFIRMED",
+      "reason": "The new --timeout-seconds CLI flag is user-facing but absent from the CLI docs."
+    }
+  ],
+  "edits": [
+    {
+      "edit_id": "E01",
+      "verdict": "ACCEPT",
+      "reason": "Replacing the removed connect_legacy import with the current connect import matches the new public API and fixes the stale reference."
+    },
+    {
+      "edit_id": "E02",
+      "verdict": "ACCEPT",
+      "reason": "connect(\"http://localhost:8080\") correctly reflects the documented connect(url) API usage replacing the removed connector."
+    },
+    {
+      "edit_id": "E03",
+      "verdict": "ACCEPT",
+      "reason": "The new prose accurately states connect_legacy was removed and directs users to connect(url)."
+    },
+    {
+      "edit_id": "E04",
+      "verdict": "ACCEPT",
+      "reason": "The added line matches the source docstring that stream_events(client, topic) yields events published on topic."
+    },
+    {
+      "edit_id": "E05",
+      "verdict": "ACCEPT",
+      "reason": "Swapping --timeout for the new --timeout-seconds flag accurately fixes the stale CLI example and documents the added flag."
+    }
+  ]
+}

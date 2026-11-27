@@ -1,0 +1,74 @@
+[
+  {
+    "finding_id": "F01",
+    "surface": "public_export",
+    "change": "removed",
+    "symbol": "connect_legacy",
+    "kind": "stale_doc_ref",
+    "hits": [
+      {
+        "path": "README.md",
+        "line": 6,
+        "text": "from acme_sdk import connect_legacy"
+      },
+      {
+        "path": "README.md",
+        "line": 8,
+        "text": "client = connect_legacy(\"localhost\", 8080)"
+      },
+      {
+        "path": "docs/guide.md",
+        "line": 4,
+        "text": "Older examples call `connect_legacy(host, port)`; it still works the same way."
+      }
+    ],
+    "candidate_doc": null,
+    "evidence": [
+      "source@base src/acme_sdk/__init__.py:14\ndef connect_legacy(host: str, port: int) -> Client:\n    \"\"\"Deprecated host/port connector.\"\"\"\n    return Client()",
+      "mentions\nREADME.md:6: from acme_sdk import connect_legacy\nREADME.md:8: client = connect_legacy(\"localhost\", 8080)\ndocs/guide.md:4: Older examples call `connect_legacy(host, port)`; it still works the same way."
+    ]
+  },
+  {
+    "finding_id": "F02",
+    "surface": "public_export",
+    "change": "added",
+    "symbol": "stream_events",
+    "kind": "undocumented_surface",
+    "hits": [],
+    "candidate_doc": "docs/api.md",
+    "evidence": [
+      "source@head src/acme_sdk/__init__.py:14\ndef stream_events(client: Client, topic: str):\n    \"\"\"Yield events published on ``topic``.\"\"\"\n    yield from ()",
+      "anchor docs/api.md\n3: - `connect(url)` returns a `Client`.\n4: - `Client` is a connected client."
+    ]
+  },
+  {
+    "finding_id": "F03",
+    "surface": "cli_flag",
+    "change": "removed",
+    "symbol": "--timeout",
+    "kind": "stale_doc_ref",
+    "hits": [
+      {
+        "path": "docs/cli.md",
+        "line": 3,
+        "text": "Check a server: `acme ping --url https://example.test --timeout 5`"
+      }
+    ],
+    "candidate_doc": null,
+    "evidence": [
+      "mentions\ndocs/cli.md:3: Check a server: `acme ping --url https://example.test --timeout 5`"
+    ]
+  },
+  {
+    "finding_id": "F04",
+    "surface": "cli_flag",
+    "change": "added",
+    "symbol": "--timeout-seconds",
+    "kind": "undocumented_surface",
+    "hits": [],
+    "candidate_doc": "docs/cli.md",
+    "evidence": [
+      "anchor docs/cli.md\n3: Check a server: `acme ping --url https://example.test --timeout 5`"
+    ]
+  }
+]

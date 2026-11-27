@@ -1,0 +1,125 @@
+[
+  {
+    "finding_id": "F01",
+    "surface": "public_export",
+    "change": "removed",
+    "symbol": "focus_project_help",
+    "kind": null,
+    "hits": [],
+    "candidate_doc": null,
+    "evidence": [
+      "source@base src/openminion/cli/commands/autonomy_project.py:103\ndef focus_project_help() -> str:\n    return \"\\n\".join(\n        (\n            \"usage: /project start --goal TEXT [--repository PATH] --verify-command COMMAND\",\n            \"       [--verification-domain coding|research] [--max-iterations N]\",\n            \"       [--max-wall-clock-ms N] [--max-tool-calls N]\",\n            \"       [--expected-check NAME] [--success-criterion TEXT] [--release-tools]\",\n            \"Repository is optional for non-Git work. Verification is required.\",\n            \"usage: /project status [RUN_ID] | show/report RUN_ID\",\n            \"       /project pause RUN_ID\",\n            \"       /project redirect RUN_ID --direction TEXT\",\n            \"       /project resume RUN_ID\",\n            \"       /project cancel RUN_ID\",\n"
+    ]
+  },
+  {
+    "finding_id": "F02",
+    "surface": "public_export",
+    "change": "removed",
+    "symbol": "resolve_project_repository",
+    "kind": null,
+    "hits": [],
+    "candidate_doc": null,
+    "evidence": [
+      "source@base src/openminion/cli/commands/autonomy_project.py:125\ndef resolve_project_repository(workspace_boundary: Path, value: str) -> Path:\n    if not value:\n        return workspace_boundary\n    repository = Path(value).expanduser()\n    if not repository.is_absolute():\n        repository = workspace_boundary / repository\n    return repository.resolve(strict=False)"
+    ]
+  },
+  {
+    "finding_id": "F03",
+    "surface": "public_export",
+    "change": "added",
+    "symbol": "MemoryContextSpan",
+    "kind": "undocumented_surface",
+    "hits": [],
+    "candidate_doc": "docs/standalone-claim-alignment.md",
+    "evidence": [
+      "source@head src/openminion/modules/memory/surfacing/evidence.py:11\nclass MemoryContextSpan(BaseModel):\n    \"\"\"Half-open character offsets into rendered memory context.\"\"\"\n\n    record_id: str\n    start: int = Field(ge=0)\n    end: int = Field(gt=0)\n\n    @model_validator(mode=\"after\")\n    def validate_bounds(self) -> Self:\n        if self.end <= self.start:\n            raise ValueError(  # allow-bare-raise: Pydantic span validation\n                \"end must be greater than start\"\n            )\n        return self",
+      "anchor docs/standalone-claim-alignment.md\n6: Purpose: keep public `openminion` package claims aligned with the surfaces that\n14: | stable package-level Python API | top-level `openminion` exports `APIRuntime`, `Agent`, `AgentOutputValidationError`, `AgentRunResult`, `Handoff`, `OpenMinionConfig`, `MemoryBundle`, `ProviderError`, `TurnTimeoutError`, `tool`, `subagent`, `__version__` | `src/openminion/__init__.py`, `API_COMPATIBILITY.md`, root import smoke | aligned |\n15: | public API runtime surface | `openminion.api` exports `APIRuntime`, `Agent`, `AgentOutputValidationError`, `AgentRunResult`, `Handoff`, `ProviderError`, `TurnTimeoutError`, `subagent`, `RuntimeTurnHandle`, `ToolCallSummary`, `TurnChunk`, `TurnError`, `TurnResponse`, `TurnTelemetry`, and `dispatch_request` | `src/openminion/api/__init__.py`, `src/openminion/api/README.md`, targeted package regression tests | aligned |\n16: | interactive CLI surface | `openminion` console script and module entrypoint | `pyproject.toml`, `README.md`, CLI smoke gate | aligned |\n17: | operator subcommands and companion CLIs | `openminiond`, `artifactctl`, `memctl`, `brainctl`, `policyctl`, and related package-owned entrypoints | `pyproject.toml`, package-local `make lint` plus public-surface validators | aligned |"
+    ]
+  },
+  {
+    "finding_id": "F04",
+    "surface": "public_export",
+    "change": "added",
+    "symbol": "PLUGIN_MANIFEST_CONTRACT_VERSION",
+    "kind": "undocumented_surface",
+    "hits": [],
+    "candidate_doc": "docs/standalone-claim-alignment.md",
+    "evidence": [
+      "anchor docs/standalone-claim-alignment.md\n6: Purpose: keep public `openminion` package claims aligned with the surfaces that\n14: | stable package-level Python API | top-level `openminion` exports `APIRuntime`, `Agent`, `AgentOutputValidationError`, `AgentRunResult`, `Handoff`, `OpenMinionConfig`, `MemoryBundle`, `ProviderError`, `TurnTimeoutError`, `tool`, `subagent`, `__version__` | `src/openminion/__init__.py`, `API_COMPATIBILITY.md`, root import smoke | aligned |\n15: | public API runtime surface | `openminion.api` exports `APIRuntime`, `Agent`, `AgentOutputValidationError`, `AgentRunResult`, `Handoff`, `ProviderError`, `TurnTimeoutError`, `subagent`, `RuntimeTurnHandle`, `ToolCallSummary`, `TurnChunk`, `TurnError`, `TurnResponse`, `TurnTelemetry`, and `dispatch_request` | `src/openminion/api/__init__.py`, `src/openminion/api/README.md`, targeted package regression tests | aligned |\n16: | interactive CLI surface | `openminion` console script and module entrypoint | `pyproject.toml`, `README.md`, CLI smoke gate | aligned |\n17: | operator subcommands and companion CLIs | `openminiond`, `artifactctl`, `memctl`, `brainctl`, `policyctl`, and related package-owned entrypoints | `pyproject.toml`, package-local `make lint` plus public-surface validators | aligned |"
+    ]
+  },
+  {
+    "finding_id": "F05",
+    "surface": "public_export",
+    "change": "added",
+    "symbol": "parse_memory_context_spans",
+    "kind": "undocumented_surface",
+    "hits": [],
+    "candidate_doc": "docs/standalone-claim-alignment.md",
+    "evidence": [
+      "source@head src/openminion/modules/memory/surfacing/evidence.py:27\ndef parse_memory_context_spans(\n    metadata: Mapping[str, str], *, context_length: int, offset: int = 0\n) -> list[MemoryContextSpan]:\n    spans = []\n    for item in json.loads(metadata.get(\"memory_context_spans\", \"[]\")):\n        span = MemoryContextSpan.model_validate(item)\n        if span.end <= context_length:\n            spans.append(\n                span.model_copy(\n                    update={\"start\": span.start + offset, \"end\": span.end + offset}\n                )\n            )\n    return spans",
+      "anchor docs/standalone-claim-alignment.md\n6: Purpose: keep public `openminion` package claims aligned with the surfaces that\n14: | stable package-level Python API | top-level `openminion` exports `APIRuntime`, `Agent`, `AgentOutputValidationError`, `AgentRunResult`, `Handoff`, `OpenMinionConfig`, `MemoryBundle`, `ProviderError`, `TurnTimeoutError`, `tool`, `subagent`, `__version__` | `src/openminion/__init__.py`, `API_COMPATIBILITY.md`, root import smoke | aligned |\n15: | public API runtime surface | `openminion.api` exports `APIRuntime`, `Agent`, `AgentOutputValidationError`, `AgentRunResult`, `Handoff`, `ProviderError`, `TurnTimeoutError`, `subagent`, `RuntimeTurnHandle`, `ToolCallSummary`, `TurnChunk`, `TurnError`, `TurnResponse`, `TurnTelemetry`, and `dispatch_request` | `src/openminion/api/__init__.py`, `src/openminion/api/README.md`, targeted package regression tests | aligned |\n16: | interactive CLI surface | `openminion` console script and module entrypoint | `pyproject.toml`, `README.md`, CLI smoke gate | aligned |\n17: | operator subcommands and companion CLIs | `openminiond`, `artifactctl`, `memctl`, `brainctl`, `policyctl`, and related package-owned entrypoints | `pyproject.toml`, package-local `make lint` plus public-surface validators | aligned |"
+    ]
+  },
+  {
+    "finding_id": "F06",
+    "surface": "public_export",
+    "change": "added",
+    "symbol": "resolve_repository_root",
+    "kind": "undocumented_surface",
+    "hits": [],
+    "candidate_doc": "docs/standalone-claim-alignment.md",
+    "evidence": [
+      "source@head src/openminion/modules/runtime/project_instructions.py:16\ndef resolve_repository_root(working_dir: str | Path | None) -> str | None:\n    \"\"\"Resolve an explicit local checkout without granting scope from cwd.\"\"\"\n    if not working_dir:\n        return None\n    workspace = Path(working_dir).expanduser()\n    if not workspace.is_absolute() or not workspace.is_dir():\n        return None\n    root = _project_root_for(workspace.resolve())\n    marker = root / \".git\"\n    return str(root) if marker.is_dir() or marker.is_file() else None",
+      "anchor docs/standalone-claim-alignment.md\n6: Purpose: keep public `openminion` package claims aligned with the surfaces that\n14: | stable package-level Python API | top-level `openminion` exports `APIRuntime`, `Agent`, `AgentOutputValidationError`, `AgentRunResult`, `Handoff`, `OpenMinionConfig`, `MemoryBundle`, `ProviderError`, `TurnTimeoutError`, `tool`, `subagent`, `__version__` | `src/openminion/__init__.py`, `API_COMPATIBILITY.md`, root import smoke | aligned |\n15: | public API runtime surface | `openminion.api` exports `APIRuntime`, `Agent`, `AgentOutputValidationError`, `AgentRunResult`, `Handoff`, `ProviderError`, `TurnTimeoutError`, `subagent`, `RuntimeTurnHandle`, `ToolCallSummary`, `TurnChunk`, `TurnError`, `TurnResponse`, `TurnTelemetry`, and `dispatch_request` | `src/openminion/api/__init__.py`, `src/openminion/api/README.md`, targeted package regression tests | aligned |\n16: | interactive CLI surface | `openminion` console script and module entrypoint | `pyproject.toml`, `README.md`, CLI smoke gate | aligned |\n17: | operator subcommands and companion CLIs | `openminiond`, `artifactctl`, `memctl`, `brainctl`, `policyctl`, and related package-owned entrypoints | `pyproject.toml`, package-local `make lint` plus public-surface validators | aligned |"
+    ]
+  },
+  {
+    "finding_id": "F07",
+    "surface": "cli_flag",
+    "change": "added",
+    "symbol": "--destination",
+    "kind": null,
+    "hits": [],
+    "candidate_doc": null,
+    "evidence": [
+      "mentions\ndocs/guides/skill-bundle-export.md:9: export my-skill --version FULL_VERSION_HASH --destination ./shared-skill"
+    ]
+  },
+  {
+    "finding_id": "F08",
+    "surface": "cli_flag",
+    "change": "added",
+    "symbol": "--repository-root",
+    "kind": null,
+    "hits": [],
+    "candidate_doc": null,
+    "evidence": [
+      "mentions\ndocs/skill-maintenance.md:37: --scope project --repository-root /path/to/repository\ndocs/skill-maintenance.md:39: --repository-root /path/to/repository --json"
+    ]
+  },
+  {
+    "finding_id": "F09",
+    "surface": "cli_flag",
+    "change": "added",
+    "symbol": "--security-finding-id",
+    "kind": null,
+    "hits": [],
+    "candidate_doc": null,
+    "evidence": [
+      "mentions\ndocs/security-scanning.md:133: --security-review-ref REVIEW_REF --security-finding-id FINDING_ID \\"
+    ]
+  },
+  {
+    "finding_id": "F10",
+    "surface": "cli_flag",
+    "change": "added",
+    "symbol": "--security-review-ref",
+    "kind": null,
+    "hits": [],
+    "candidate_doc": null,
+    "evidence": [
+      "mentions\ndocs/security-scanning.md:133: --security-review-ref REVIEW_REF --security-finding-id FINDING_ID \\"
+    ]
+  }
+]

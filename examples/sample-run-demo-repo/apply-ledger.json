@@ -1,0 +1,10 @@
+{
+  "mode": "agent+direct_fallback",
+  "ledger": {
+    "E01": "applied",
+    "E02": "applied",
+    "E03": "denied",
+    "E04": "applied",
+    "E05": "applied"
+  }
+}

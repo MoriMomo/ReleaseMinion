@@ -1,0 +1,55 @@
+{
+  "findings": [
+    {
+      "finding_id": "F01",
+      "verdict": "REJECTED",
+      "reason": "The function was not removed at all: `focus_project_help` still exists verbatim at head in `src/openminion/cli/commands/project_launch.py`, so this is a module relocation of an internal CLI help-string helper that no doc file references, not user-facing drift."
+    },
+    {
+      "finding_id": "F02",
+      "verdict": "REJECTED",
+      "reason": "`resolve_project_repository` is also intact at head in `project_launch.py` with identical logic, making this another cross-module move of a private path-normalization helper that appears in no documentation."
+    },
+    {
+      "finding_id": "F03",
+      "verdict": "DOWNGRADED",
+      "reason": "`MemoryContextSpan` is genuinely new (a Pydantic offset-validation model in `memory/surfacing/evidence.py`), but it is a low-level internal data structure with no doc references and no user-facing contract, so it does not require documentation."
+    },
+    {
+      "finding_id": "F04",
+      "verdict": "DOWNGRADED",
+      "reason": "A new plugin manifest contract version constant is real but is an internal compatibility pin consumed by the loader rather than documented behavior, and the cited candidate doc contains no claims about it."
+    },
+    {
+      "finding_id": "F05",
+      "verdict": "DOWNGRADED",
+      "reason": "parse_memory_context_spans lives in the internal memory surfacing evidence helper module and is a plumbing utility, not a documented or exported user-facing API, so its absence from docs is internal drift at most."
+    },
+    {
+      "finding_id": "F06",
+      "verdict": "DOWNGRADED",
+      "reason": "resolve_repository_root is internal plumbing in runtime/project_instructions.py, and the user-facing surface it backs (--repository-root) is already documented, so only the private helper is undocumented."
+    },
+    {
+      "finding_id": "F07",
+      "verdict": "REJECTED",
+      "reason": "The --destination flag is already documented in docs/guides/skill-bundle-export.md, so the 'added CLI flag, no docs' claim is false."
+    },
+    {
+      "finding_id": "F08",
+      "verdict": "REJECTED",
+      "reason": "The --repository-root flag is already documented in docs/skill-maintenance.md with usage examples, so there is no documentation gap."
+    },
+    {
+      "finding_id": "F09",
+      "verdict": "REJECTED",
+      "reason": "`--security-finding-id` is already documented in the `openminion autonomy start` example at docs/security-scanning.md:133, so there is no user-facing drift."
+    },
+    {
+      "finding_id": "F10",
+      "verdict": "REJECTED",
+      "reason": "`--security-review-ref` likewise already appears in the documented autonomy-start example at docs/security-scanning.md:133, so the flag is covered and the finding is a false positive."
+    }
+  ],
+  "edits": []
+}

@@ -1,0 +1,68 @@
+{
+  "base_ref": "v0.1.24",
+  "head_ref": "dev",
+  "findings": [
+    {
+      "surface": "public_export",
+      "change": "removed",
+      "symbol": "focus_project_help",
+      "severity": 3
+    },
+    {
+      "surface": "public_export",
+      "change": "removed",
+      "symbol": "resolve_project_repository",
+      "severity": 3
+    },
+    {
+      "surface": "public_export",
+      "change": "added",
+      "symbol": "MemoryContextSpan",
+      "severity": 3
+    },
+    {
+      "surface": "public_export",
+      "change": "added",
+      "symbol": "PLUGIN_MANIFEST_CONTRACT_VERSION",
+      "severity": 3
+    },
+    {
+      "surface": "public_export",
+      "change": "added",
+      "symbol": "parse_memory_context_spans",
+      "severity": 3
+    },
+    {
+      "surface": "public_export",
+      "change": "added",
+      "symbol": "resolve_repository_root",
+      "severity": 3
+    },
+    {
+      "surface": "cli_flag",
+      "change": "added",
+      "symbol": "--destination",
+      "severity": 2
+    },
+    {
+      "surface": "cli_flag",
+      "change": "added",
+      "symbol": "--repository-root",
+      "severity": 2
+    },
+    {
+      "surface": "cli_flag",
+      "change": "added",
+      "symbol": "--security-finding-id",
+      "severity": 2
+    },
+    {
+      "surface": "cli_flag",
+      "change": "added",
+      "symbol": "--security-review-ref",
+      "severity": 2
+    }
+  ],
+  "truncated": true,
+  "total_before_cap": 17
+}

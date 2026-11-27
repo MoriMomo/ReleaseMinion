@@ -1,0 +1,38 @@
+{
+  "base_ref": "v1.0.0",
+  "head_ref": "v1.1.0",
+  "findings": [
+    {
+      "surface": "public_export",
+      "change": "removed",
+      "symbol": "connect_legacy",
+      "severity": 3
+    },
+    {
+      "surface": "public_export",
+      "change": "added",
+      "symbol": "stream_events",
+      "severity": 3
+    },
+    {
+      "surface": "cli_flag",
+      "change": "removed",
+      "symbol": "--timeout",
+      "severity": 2
+    },
+    {
+      "surface": "cli_flag",
+      "change": "added",
+      "symbol": "--timeout-seconds",
+      "severity": 2
+    },
+    {
+      "surface": "doc_symbol_ref",
+      "change": "removed",
+      "symbol": "connect_legacy",
+      "severity": 1
+    }
+  ],
+  "truncated": false,
+  "total_before_cap": 5
+}

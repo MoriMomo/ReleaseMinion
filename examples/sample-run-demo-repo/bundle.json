@@ -1,0 +1,436 @@
+{
+  "run_id": "20261127T104641Z-7190",
+  "repo": "D:\\pasti_berhasil\\codee\\Kuliah\\Lombadll\\Lomba\\cortensor\\releaseminion\\demo-repo",
+  "base_ref": "v1.0.0",
+  "head_ref": "v1.1.0",
+  "head_commit": "67b4ac533941e68e399c3c2b3014b5e5f0e3ff90",
+  "drift": {
+    "base_ref": "v1.0.0",
+    "head_ref": "v1.1.0",
+    "findings": [
+      {
+        "surface": "public_export",
+        "change": "removed",
+        "symbol": "connect_legacy",
+        "severity": 3
+      },
+      {
+        "surface": "public_export",
+        "change": "added",
+        "symbol": "stream_events",
+        "severity": 3
+      },
+      {
+        "surface": "cli_flag",
+        "change": "removed",
+        "symbol": "--timeout",
+        "severity": 2
+      },
+      {
+        "surface": "cli_flag",
+        "change": "added",
+        "symbol": "--timeout-seconds",
+        "severity": 2
+      },
+      {
+        "surface": "doc_symbol_ref",
+        "change": "removed",
+        "symbol": "connect_legacy",
+        "severity": 1
+      }
+    ],
+    "truncated": false,
+    "total_before_cap": 5
+  },
+  "items": [
+    {
+      "finding_id": "F01",
+      "surface": "public_export",
+      "change": "removed",
+      "symbol": "connect_legacy",
+      "kind": "stale_doc_ref",
+      "hits": [
+        {
+          "path": "README.md",
+          "line": 6,
+          "text": "from acme_sdk import connect_legacy"
+        },
+        {
+          "path": "README.md",
+          "line": 8,
+          "text": "client = connect_legacy(\"localhost\", 8080)"
+        },
+        {
+          "path": "docs/guide.md",
+          "line": 4,
+          "text": "Older examples call `connect_legacy(host, port)`; it still works the same way."
+        }
+      ],
+      "candidate_doc": null,
+      "evidence": [
+        "source@base src/acme_sdk/__init__.py:14\ndef connect_legacy(host: str, port: int) -> Client:\n    \"\"\"Deprecated host/port connector.\"\"\"\n    return Client()",
+        "mentions\nREADME.md:6: from acme_sdk import connect_legacy\nREADME.md:8: client = connect_legacy(\"localhost\", 8080)\ndocs/guide.md:4: Older examples call `connect_legacy(host, port)`; it still works the same way."
+      ]
+    },
+    {
+      "finding_id": "F02",
+      "surface": "public_export",
+      "change": "added",
+      "symbol": "stream_events",
+      "kind": "undocumented_surface",
+      "hits": [],
+      "candidate_doc": "docs/api.md",
+      "evidence": [
+        "source@head src/acme_sdk/__init__.py:14\ndef stream_events(client: Client, topic: str):\n    \"\"\"Yield events published on ``topic``.\"\"\"\n    yield from ()",
+        "anchor docs/api.md\n3: - `connect(url)` returns a `Client`.\n4: - `Client` is a connected client."
+      ]
+    },
+    {
+      "finding_id": "F03",
+      "surface": "cli_flag",
+      "change": "removed",
+      "symbol": "--timeout",
+      "kind": "stale_doc_ref",
+      "hits": [
+        {
+          "path": "docs/cli.md",
+          "line": 3,
+          "text": "Check a server: `acme ping --url https://example.test --timeout 5`"
+        }
+      ],
+      "candidate_doc": null,
+      "evidence": [
+        "mentions\ndocs/cli.md:3: Check a server: `acme ping --url https://example.test --timeout 5`"
+      ]
+    },
+    {
+      "finding_id": "F04",
+      "surface": "cli_flag",
+      "change": "added",
+      "symbol": "--timeout-seconds",
+      "kind": "undocumented_surface",
+      "hits": [],
+      "candidate_doc": "docs/cli.md",
+      "evidence": [
+        "anchor docs/cli.md\n3: Check a server: `acme ping --url https://example.test --timeout 5`"
+      ]
+    }
+  ],
+  "analysis": {
+    "assessments": [
+      {
+        "finding_id": "F01",
+        "user_facing": true,
+        "severity": "high",
+        "note": "The removed public export `connect_legacy` is still shown in the README quickstart and described as working in the guide, so new users copying the example hit an ImportError; both mentions need to move to `connect(url)`."
+      },
+      {
+        "finding_id": "F02",
+        "user_facing": true,
+        "severity": "medium",
+        "note": "`stream_events` is a new public export with no doc coverage; a one-line entry in the API list keeps the surface discoverable, though no existing statement is now wrong."
+      },
+      {
+        "finding_id": "F03",
+        "user_facing": true,
+        "severity": "high",
+        "note": "The documented CLI example passes the removed `--timeout` flag, so the exact command users are told to run now fails argument parsing."
+      },
+      {
+        "finding_id": "F04",
+        "user_facing": true,
+        "severity": "medium",
+        "note": "The new `--timeout-seconds` flag has no documentation of its own, but it sits on the same line as F03; the F03 edit already introduces the flag in the example, so no separate edit is drafted to avoid conflicting changes to that line."
+      }
+    ],
+    "edits": [
+      {
+        "edit_id": "E01",
+        "finding_id": "F01",
+        "target_file": "README.md",
+        "old_text": "from acme_sdk import connect_legacy",
+        "new_text": "from acme_sdk import connect",
+        "rationale": ""
+      },
+      {
+        "edit_id": "E02",
+        "finding_id": "F01",
+        "target_file": "README.md",
+        "old_text": "client = connect_legacy(\"localhost\", 8080)",
+        "new_text": "client = connect(\"http://localhost:8080\")",
+        "rationale": ""
+      },
+      {
+        "edit_id": "E03",
+        "finding_id": "F01",
+        "target_file": "docs/guide.md",
+        "old_text": "Older examples call `connect_legacy(host, port)`; it still works the same way.",
+        "new_text": "Older examples used `connect_legacy(host, port)`, which has been removed; use `connect(url)` instead.",
+        "rationale": ""
+      },
+      {
+        "edit_id": "E04",
+        "finding_id": "F02",
+        "target_file": "docs/api.md",
+        "old_text": "- `Client` is a connected client.",
+        "new_text": "- `Client` is a connected client.\n- `stream_events(client, topic)` yields events published on `topic`.",
+        "rationale": ""
+      },
+      {
+        "edit_id": "E05",
+        "finding_id": "F03",
+        "target_file": "docs/cli.md",
+        "old_text": "Check a server: `acme ping --url https://example.test --timeout 5`",
+        "new_text": "Check a server: `acme ping --url https://example.test --timeout-seconds 5`",
+        "rationale": ""
+      }
+    ],
+    "changelog": []
+  },
+  "verifier": {
+    "findings": [
+      {
+        "finding_id": "F01",
+        "verdict": "CONFIRMED",
+        "reason": "README and guide still instruct users to use the removed public export connect_legacy, so user-facing docs are stale."
+      },
+      {
+        "finding_id": "F02",
+        "verdict": "CONFIRMED",
+        "reason": "stream_events is a new public export yet the API doc omits it, a genuine user-facing documentation gap."
+      },
+      {
+        "finding_id": "F03",
+        "verdict": "CONFIRMED",
+        "reason": "docs/cli.md still shows the removed --timeout flag in a user-facing CLI example."
+      },
+      {
+        "finding_id": "F04",
+        "verdict": "CONFIRMED",
+        "reason": "The new --timeout-seconds CLI flag is user-facing but absent from the CLI docs."
+      }
+    ],
+    "edits": [
+      {
+        "edit_id": "E01",
+        "verdict": "ACCEPT",
+        "reason": "Replacing the removed connect_legacy import with the current connect import matches the new public API and fixes the stale reference."
+      },
+      {
+        "edit_id": "E02",
+        "verdict": "ACCEPT",
+        "reason": "connect(\"http://localhost:8080\") correctly reflects the documented connect(url) API usage replacing the removed connector."
+      },
+      {
+        "edit_id": "E03",
+        "verdict": "ACCEPT",
+        "reason": "The new prose accurately states connect_legacy was removed and directs users to connect(url)."
+      },
+      {
+        "edit_id": "E04",
+        "verdict": "ACCEPT",
+        "reason": "The added line matches the source docstring that stream_events(client, topic) yields events published on topic."
+      },
+      {
+        "edit_id": "E05",
+        "verdict": "ACCEPT",
+        "reason": "Swapping --timeout for the new --timeout-seconds flag accurately fixes the stale CLI example and documents the added flag."
+      }
+    ]
+  },
+  "merged": {
+    "items": [
+      {
+        "finding_id": "F01",
+        "surface": "public_export",
+        "change": "removed",
+        "symbol": "connect_legacy",
+        "kind": "stale_doc_ref",
+        "hits": [
+          {
+            "path": "README.md",
+            "line": 6,
+            "text": "from acme_sdk import connect_legacy"
+          },
+          {
+            "path": "README.md",
+            "line": 8,
+            "text": "client = connect_legacy(\"localhost\", 8080)"
+          },
+          {
+            "path": "docs/guide.md",
+            "line": 4,
+            "text": "Older examples call `connect_legacy(host, port)`; it still works the same way."
+          }
+        ],
+        "candidate_doc": null,
+        "evidence": [
+          "source@base src/acme_sdk/__init__.py:14\ndef connect_legacy(host: str, port: int) -> Client:\n    \"\"\"Deprecated host/port connector.\"\"\"\n    return Client()",
+          "mentions\nREADME.md:6: from acme_sdk import connect_legacy\nREADME.md:8: client = connect_legacy(\"localhost\", 8080)\ndocs/guide.md:4: Older examples call `connect_legacy(host, port)`; it still works the same way."
+        ]
+      },
+      {
+        "finding_id": "F02",
+        "surface": "public_export",
+        "change": "added",
+        "symbol": "stream_events",
+        "kind": "undocumented_surface",
+        "hits": [],
+        "candidate_doc": "docs/api.md",
+        "evidence": [
+          "source@head src/acme_sdk/__init__.py:14\ndef stream_events(client: Client, topic: str):\n    \"\"\"Yield events published on ``topic``.\"\"\"\n    yield from ()",
+          "anchor docs/api.md\n3: - `connect(url)` returns a `Client`.\n4: - `Client` is a connected client."
+        ]
+      },
+      {
+        "finding_id": "F03",
+        "surface": "cli_flag",
+        "change": "removed",
+        "symbol": "--timeout",
+        "kind": "stale_doc_ref",
+        "hits": [
+          {
+            "path": "docs/cli.md",
+            "line": 3,
+            "text": "Check a server: `acme ping --url https://example.test --timeout 5`"
+          }
+        ],
+        "candidate_doc": null,
+        "evidence": [
+          "mentions\ndocs/cli.md:3: Check a server: `acme ping --url https://example.test --timeout 5`"
+        ]
+      },
+      {
+        "finding_id": "F04",
+        "surface": "cli_flag",
+        "change": "added",
+        "symbol": "--timeout-seconds",
+        "kind": "undocumented_surface",
+        "hits": [],
+        "candidate_doc": "docs/cli.md",
+        "evidence": [
+          "anchor docs/cli.md\n3: Check a server: `acme ping --url https://example.test --timeout 5`"
+        ]
+      }
+    ],
+    "assessments": [
+      {
+        "finding_id": "F01",
+        "user_facing": true,
+        "severity": "high",
+        "note": "The removed public export `connect_legacy` is still shown in the README quickstart and described as working in the guide, so new users copying the example hit an ImportError; both mentions need to move to `connect(url)`."
+      },
+      {
+        "finding_id": "F02",
+        "user_facing": true,
+        "severity": "medium",
+        "note": "`stream_events` is a new public export with no doc coverage; a one-line entry in the API list keeps the surface discoverable, though no existing statement is now wrong."
+      },
+      {
+        "finding_id": "F03",
+        "user_facing": true,
+        "severity": "high",
+        "note": "The documented CLI example passes the removed `--timeout` flag, so the exact command users are told to run now fails argument parsing."
+      },
+      {
+        "finding_id": "F04",
+        "user_facing": true,
+        "severity": "medium",
+        "note": "The new `--timeout-seconds` flag has no documentation of its own, but it sits on the same line as F03; the F03 edit already introduces the flag in the example, so no separate edit is drafted to avoid conflicting changes to that line."
+      }
+    ],
+    "accepted_edits": [
+      {
+        "edit_id": "E01",
+        "finding_id": "F01",
+        "target_file": "README.md",
+        "old_text": "from acme_sdk import connect_legacy",
+        "new_text": "from acme_sdk import connect",
+        "rationale": ""
+      },
+      {
+        "edit_id": "E02",
+        "finding_id": "F01",
+        "target_file": "README.md",
+        "old_text": "client = connect_legacy(\"localhost\", 8080)",
+        "new_text": "client = connect(\"http://localhost:8080\")",
+        "rationale": ""
+      },
+      {
+        "edit_id": "E03",
+        "finding_id": "F01",
+        "target_file": "docs/guide.md",
+        "old_text": "Older examples call `connect_legacy(host, port)`; it still works the same way.",
+        "new_text": "Older examples used `connect_legacy(host, port)`, which has been removed; use `connect(url)` instead.",
+        "rationale": ""
+      },
+      {
+        "edit_id": "E04",
+        "finding_id": "F02",
+        "target_file": "docs/api.md",
+        "old_text": "- `Client` is a connected client.",
+        "new_text": "- `Client` is a connected client.\n- `stream_events(client, topic)` yields events published on `topic`.",
+        "rationale": ""
+      },
+      {
+        "edit_id": "E05",
+        "finding_id": "F03",
+        "target_file": "docs/cli.md",
+        "old_text": "Check a server: `acme ping --url https://example.test --timeout 5`",
+        "new_text": "Check a server: `acme ping --url https://example.test --timeout-seconds 5`",
+        "rationale": ""
+      }
+    ],
+    "dropped": {},
+    "changelog": [],
+    "unverified": []
+  },
+  "patch": "--- a/README.md\n+++ b/README.md\n@@ -3,7 +3,7 @@\n Demo SDK generated by ReleaseMinion to show docs-drift fixes. Not a real product.\n \n ```python\n-from acme_sdk import connect_legacy\n+from acme_sdk import connect\n \n-client = connect_legacy(\"localhost\", 8080)\n+client = connect(\"http://localhost:8080\")\n ```\n--- a/docs/api.md\n+++ b/docs/api.md\n@@ -2,3 +2,4 @@\n \n - `connect(url)` returns a `Client`.\n - `Client` is a connected client.\n+- `stream_events(client, topic)` yields events published on `topic`.\n--- a/docs/cli.md\n+++ b/docs/cli.md\n@@ -1,3 +1,3 @@\n # CLI\n \n-Check a server: `acme ping --url https://example.test --timeout 5`\n+Check a server: `acme ping --url https://example.test --timeout-seconds 5`\n--- a/docs/guide.md\n+++ b/docs/guide.md\n@@ -1,4 +1,4 @@\n # Getting started\n \n Use `connect(url)` for new code.\n-Older examples call `connect_legacy(host, port)`; it still works the same way.\n+Older examples used `connect_legacy(host, port)`, which has been removed; use `connect(url)` instead.\n",
+  "telemetry": {
+    "runs": [
+      {
+        "name": "analyst",
+        "batch": "1/1",
+        "error": "AgentOutputValidationError",
+        "elapsed_ms": 21129.3
+      },
+      {
+        "name": "analyst_json_repair",
+        "batch": "1/1",
+        "error": "AgentOutputValidationError",
+        "elapsed_ms": 15243.8,
+        "salvaged": true,
+        "raw": "releaseminion: {\"items\":[{\"finding_id\":\"F01\",\"user_facing\":true,\"severity\":\"high\",\"note\":\"The removed public export `connect_legacy` is still shown in the README quickstart and described as working in the guide, so new users copying the example hit an ImportError; both mentions need to move to `connect(url)`.\",\"doc_edits\":[{\"path\":\"README.md\",\"old_text\":\"from acme_sdk import connect_legacy\",\"new_text\":\"from acme_sdk import connect\"},{\"path\":\"README.md\",\"old_text\":\"client = connect_legacy(\\\"localhost\\\", 8080)\",\"new_text\":\"client = connect(\\\"http://localhost:8080\\\")\"},{\"path\":\"docs/guide.md\",\"old_text\":\"Older examples call `connect_legacy(host, port)`; it still works the same way.\",\"new_text\":\"Older examples used `connect_legacy(host, port)`, which has been removed; use `connect(url)` instead.\"}]},{\"finding_id\":\"F02\",\"user_facing\":true,\"severity\":\"medium\",\"note\":\"`stream_events` is a new public export with no doc coverage; a one-line entry in the API list keeps the surface discoverable, though no existing statement is now wrong.\",\"doc_edits\":[{\"path\":\"docs/api.md\",\"old_text\":\"- `Client` is a connected client.\",\"new_text\":\"- `Client` is a connected client.\\n- `stream_events(client, topic)` yields events published on `topic`.\"}]},{\"finding_id\":\"F03\",\"user_facing\":true,\"severity\":\"high\",\"note\":\"The documented CLI example passes the removed `--timeout` flag, so the exact command users are told to run now fails argument parsing.\",\"doc_edits\":[{\"path\":\"docs/cli.md\",\"old_text\":\"Check a server: `acme ping --url https://example.test --timeout 5`\",\"new_text\":\"Check a server: `acme ping --url https://example.test --timeout-seconds 5`\"}]},{\"finding_id\":\"F04\",\"user_facing\":true,\"severity\":\"medium\",\"note\":\"The new `--timeout-seconds` flag has no documentation of its own, but it sits on the same line as F03; the F03 edit already introduces the flag in the example, so no separate edit is drafted to avoid conflicting changes to that line.\",\"doc_edits\":[]}],\"analysis\":\"releaseminion: I could not safely update the task conditions. Please restate the current task and its required conditions.\"}"
+      },
+      {
+        "name": "verifier",
+        "batch": "1/1",
+        "error": "AgentOutputValidationError",
+        "elapsed_ms": 9409.5
+      },
+      {
+        "name": "verifier_fallback",
+        "batch": "1/1",
+        "stats": {
+          "input_tokens": 9528,
+          "output_tokens": 1930,
+          "cache_read_tokens": 1024,
+          "llm_calls": 3,
+          "tool_calls": 0,
+          "tool_errors": 0,
+          "duration_ms": 10637
+        },
+        "text": "releaseminion: {\"findings\":[{\"finding_id\":\"F01\",\"verdict\":\"CONFIRMED\",\"reason\":\"README and guide still instruct users to use the removed public export connect_legacy, so user-facing docs are stale.\"},{\"finding_id\":\"F02\",\"verdict\":\"CONFIRMED\",\"reason\":\"stream_events is a new public export yet the API doc omits it, a genuine user-facing documentation gap.\"},{\"finding_id\":\"F03\",\"verdict\":\"CONFIRMED\",\"reason\":\"docs/cli.md still shows the removed --timeout flag in a user-facing CLI example.\"},{\"finding_id\":\"F04\",\"verdict\":\"CONFIRMED\",\"reason\":\"The new --timeout-seconds CLI flag is user-facing but absent from the CLI docs.\"}],\"edits\":[{\"edit_id\":\"E01\",\"verdict\":\"ACCEPT\",\"reason\":\"Replacing the removed connect_legacy import with the current connect import matches the new public API and fixes the stale reference.\"},{\"edit_id\":\"E02\",\"verdict\":\"ACCEPT\",\"reason\":\"connect(\\\"http://localhost:8080\\\") correctly reflects the documented connect(url) API usage replacing the removed connector.\"},{\"edit_id\":\"E03\",\"verdict\":\"ACCEPT\",\"reason\":\"The new prose accurately states connect_legacy was removed and directs users to connect(url).\"},{\"edit_id\":\"E04\",\"verdict\":\"ACCEPT\",\"reason\":\"The added line matches the source docstring that stream_events(client, topic) yields events published on topic.\"},{\"edit_id\":\"E05\",\"verdict\":\"ACCEPT\",\"reason\":\"Swapping --timeout for the new --timeout-seconds flag accurately fixes the stale CLI example and documents the added flag.\"}]}",
+        "elapsed_ms": 10793.3
+      }
+    ],
+    "verifier_mode": "no_tools_fallback",
+    "batches": 1,
+    "analyst_prose_replies": [
+      "releaseminion: I could not safely update the task conditions. Please restate the current task and its required conditions."
+    ],
+    "verifier_tools_errors": [
+      "releaseminion: I could not safely update the task conditions. Please restate the current task and its required conditions."
+    ]
+  }
+}
