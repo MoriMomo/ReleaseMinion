@@ -224,3 +224,26 @@ Target checkout: `openminion-dev` (`dev @ 4bdc03a5a`, `openminion 0.1.24`, Windo
 - **[F-004]** Reproduces. `skillctl --config <missing> list`, `retrievectl --config <missing> status` and `a2actl --config <missing> agents list` all exit `rc=0`. Draft: `bug_reports/F-004-missing-config.md`.
 - **[F-005]** Reproduces (`agent status --agent-id does-not-exist` right after `config init` → `OperationalError: no such table: daemon_registry`, `rc=1`). Draft: `bug_reports/F-005-daemon-registry.md`.
 - **Probe note:** `probe_clis.py` crashes with `UnicodeEncodeError` on a cp1252 console unless `PYTHONIOENCODING=utf-8` is set. Its `a2actl` case uses an invalid `status` subcommand, so F-004's `a2actl` part was re-checked by hand.
+
+## 7. Findings from building `analyze` (live DeepSeek, `openminion==0.1.24`, 2026-11-27)
+
+### [F-008] Parallel tool calls in the entry response → canned "could not safely update the task conditions" reply returned as a completed run
+- **Building Block:** Tools + Agent execution (brain entry task-context)
+- **Environment:** Windows, Python 3.11.9, provider `openai` (DeepSeek `deepseek-flash`), `Agent(output_type=AnalysisResult, tools=[3 READ_ONLY @tool])`
+- **Observed:** On the first (entry) LLM call, DeepSeek returned `finish_reason=tool_calls` with 5 parallel `doc_search` calls. The session events show `brain.entry.path_detected {tool_call_names: [doc_search x5]}`, then `brain.task_context.rejected {reason: invalid_or_missing_update}`, then route `respond`. The run completed with the text `releaseminion: I could not safely update the task conditions. Please restate the current task and its required conditions.` With `output_type`, this surfaces as `AgentOutputValidationError`. Without it, callers get a "successful" run whose answer is a canned clarify.
+- **Root cause (observed):** `modules/brain/loop/context/task_context.py:158` `resolve_entry_task_update` raises when there is no `task_update` while a clarify or active task context is pending, or when more than one tool call carries `task_update`. `task_entry.py:154` maps that `ValueError` to a clarify `RespondDecision`.
+- **Related:** #870 (canned reply returned as a completed run, with a different trigger).
+- **Workaround in ReleaseMinion:** the analyst runs tool-free on prefetched, bounded evidence. The verifier keeps tools, with one tool-free fallback that is recorded in `telemetry.verifier_mode`. The applier falls back to calling the same approval callback and tool directly (`mode: agent+direct_fallback`).
+- **Candidate for Upstream Issue?** Yes (draft: `bug_reports/F-008-parallel-tool-calls-entry.md`).
+
+### [F-009] Tool-mode `subagent()` hits "task, messages and tool schemas exceed the remaining token budget" on a ~9 KB prompt
+- **Building Block:** Subagents (`subagent(parent, tools=..., output_type=...)`)
+- **Observed:** The verifier subagent with 3 tools and a prompt of about 8.4 KB of evidence plus edits returned the canned `task_context_budget_exceeded` clarify (`releaseminion: The task, messages and tool schemas exceed the remaining token budget...`). The same prompt without tools succeeded (18.7k input tokens). The parent analyst run on the same data succeeded.
+- **Workaround in ReleaseMinion:** the tool-mode verifier gets a lean prompt without the prefetched evidence.
+- **Candidate for Upstream Issue?** Maybe. The child's token budget isn't configurable through `subagent()`, and the error doesn't say what the budget is.
+
+### [F-010] Hidden helper model calls per `Agent.run()`
+- **Observed:** a single analyst `Agent.run()` reported `llm_calls: 2` in stats, and the session events also show `reflect` (2989 in / 3876 out tokens), `auto_fact_extraction` and `freshness_classify` calls around the entry call. A verifier fallback run reported `llm_calls: 3`. So the cost of one "agent run" is several model calls, which makes per-run budgeting by run count imprecise. ReleaseMinion measures this in `telemetry.json` and documents that `--max-model-requests` caps agent runs, not model calls.
+
+### [F-011] SDK request budget: no per-run model-call cap on `Agent`; tool-call cap exists only in config
+- `Agent.__init__` / `run()` take no request or tool-call limit. `security.tool_policy.max_calls_per_run` (default 160) and `max_calls_per_tool` (default 80) exist only in `agents.json`. ReleaseMinion sets them to 24 and 12 in its runtime config.
