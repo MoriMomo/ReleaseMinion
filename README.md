@@ -196,6 +196,31 @@ Each edit's exact diff is shown, and you answer `y` or `n`. There's no auto-appr
 
 The exit code is `0` only when every edit ended up `applied` or `denied`. Undo with `git -C ..\openminion-dev checkout -- .`.
 
+### 6. Try the whole loop on the demo repo
+
+OpenMinion's own docs have no stale references between any released tags (see `WHAT_WE_LEARNED.md`), so ReleaseMinion ships a generator for a small **clearly labeled demo SDK** with realistic drift:
+- `connect_legacy` was removed, but README and the guide still use it.
+- `--timeout` was renamed, but the CLI doc still says `--timeout`.
+- `stream_events` was added and is undocumented.
+
+```powershell
+.\.venv\Scripts\python.exe -m releaseminion.demo_repo demo-repo
+.\run.bat analyze v1.0.0 v1.1.0 --repo demo-repo --package-root src/acme_sdk --verify
+.\run.bat apply --run-id <run_id> --repo demo-repo
+```
+
+Recorded runs (scrubbed):
+- `examples/sample-run-openminion/`: the real OpenMinion `v0.1.24..dev`. The verifier used its tools 32 times and rejected two "removed" exports after finding them moved at head.
+- `examples/sample-run-demo-repo/`: five drafted edits, four approved and applied, one denied (`apply-ledger.json`, `applied.diff`).
+
+### Tests
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q
+```
+
+76 offline tests. They need no API key and build a tiny two-tag git repo on the fly.
+
 ---
 
 ## Running the OpenMinion Bug Probes (Offline)

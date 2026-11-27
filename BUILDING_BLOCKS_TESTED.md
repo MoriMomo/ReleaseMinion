@@ -1,0 +1,23 @@
+# Building Blocks Tested — ReleaseMinion on `openminion==0.1.24`
+
+Environment: Windows 11, Python 3.11.9, provider `openai` profile pointed at DeepSeek `deepseek-flash` (OpenMinion profile `releaseminion`). Bug repros use `openminion-dev` at `dev @ 0c99b4543`.
+
+Evidence sources:
+- `examples/sample-run-openminion/`: a real OpenMinion `v0.1.24..dev` run. Its `telemetry.json` has per-run timings, SDK stats and reply text.
+- `examples/sample-run-demo-repo/`: an analyze plus apply run on the generated demo repo, with `applied.diff` and `apply-ledger.json`.
+- `FINDINGS_LOG.md`: F-001 to F-015.
+- `tests/`: 76 offline tests.
+
+| # | Building block | How ReleaseMinion uses it | Worked | Did not work / rough edge | Evidence |
+|---|---|---|---|---|---|
+| 1 | **Agent execution and provider profiles** | `Agent(agent_id="releaseminion", ...)` for `verdict`, the analyst and the applier; `default_agent` set in `agents.json` | Live DeepSeek runs; `ProviderError` surfaced with code and message | One `Agent.run()` makes several hidden model calls (`reflect`, fact extraction, `freshness_classify`; `llm_calls` 2–10 per run) (F-010). Default turn timeout is 90 s; we pass 300 s | `telemetry.json` `runs[].stats.llm_calls`; F-010 |
+| 2 | **Typed outputs (`output_type`)** | `ReadinessVerdict`, `AnalysisResult`, `VerifierReport` (Pydantic v2) | Validation catches wrong shapes; `AgentOutputValidationError.raw_text` lets us salvage | JSON is not enforced. DeepSeek replied with Markdown tables, per-item JSON shapes, and once the brain's own `respond` tool-call envelope (F-012, F-015). Decision output is hard-capped at 2,000 tokens, so larger answers are truncated into "internal decision error" (F-014) | `salvage.py` + `tests/test_salvage.py` (4 live shapes); every analyst run in the OpenMinion sample is `salvaged: true` |
+| 3 | **Tools: `@tool(min_scope="READ_ONLY", idempotent=True)`** | `doc_excerpt`, `source_symbol`, `doc_search` over git refs, bounded | **The verifier subagent used them live: 22, 6 and 4 tool calls across 3 batches**, and rejected 2 "removed" exports after finding them moved at head | When the model's *entry* response has no `task_update` (for example 5 parallel `doc_search` calls), the brain rejects the turn and returns a canned clarify as a completed run (F-008). So the analyst runs tool-free on prefetched evidence | `examples/sample-run-openminion/telemetry.json`; F-008 |
+| 4 | **Permissions and human approval: `@tool(dangerous=True)` + `approval_callback`** | `apply_doc_edit(edit_id)`; the callback shows the exact diff and asks y/n; the tool writes and then reads back | The applier agent called `apply_doc_edit` live and the SDK routed it through our callback; denial wrote nothing | The agent didn't attempt every edit, so the remaining ones went through the same callback and tool directly (`mode: agent+direct_fallback`, disclosed in the ledger) | `examples/sample-run-demo-repo/apply-ledger.json`, `applied.diff`; `tests/test_applier.py` |
+| 5 | **Delegation: `subagent()`** | Adversarial verifier per batch, with READ_ONLY tools, `output_type=VerifierReport`, `timeout_seconds=180` | Confirmed, downgraded and rejected findings with cited evidence; its verdicts change the merged result | `subagent()` drops `parent.agent_id` (F-003). A tool-mode child overflowed its context budget on a ~9 KB prompt (F-009), so the tool-mode prompt is lean. There's a one-time tool-free fallback, used in the demo run | `merge.py`; `tests/test_merge.py`; F-003, F-009 |
+| 6 | **Sessions** | Fresh `session_id` per agent run (`releaseminion-<run_id>-b<n>`, `-repair`) | Isolated runs, traceable in `sessions.db` events | A second user turn in an active session needs a `task_update` the model omits, which gives a canned clarify (F-008). Large first-turn payloads don't carry into the next turn (F-013) | `tests/test_run_analysis.py::test_each_batch_and_repair_gets_a_fresh_session` |
+| 7 | **Diagnostics, errors and budgets** | `ProviderError`, `AgentOutputValidationError` and `TurnTimeoutError` map to exit codes; `--max-model-requests` caps agent runs; `security.tool_policy.max_calls_per_run=24` | Clean exits; budget checked before any model call | No per-run model-call cap on `Agent`; the tool cap exists only in `agents.json` (F-011) | `tests/test_analyze_offline.py`; F-011 |
+
+## Not tested
+- **Cortensor Portal / Gemma4.** No access was granted (the `CORTENSOR_API_KEY` placeholder is empty). Router and Portal error contracts were tested offline against a localhost stub instead (F-001).
+- **Memory, skills and `Handoff`.** They're out of scope for this workflow; `Handoff` parity was probed in `scripts/bug_probes/probe_subagent_parity.py` (F-007).
