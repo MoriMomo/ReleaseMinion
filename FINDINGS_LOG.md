@@ -247,3 +247,9 @@ Target checkout: `openminion-dev` (`dev @ 4bdc03a5a`, `openminion 0.1.24`, Windo
 
 ### [F-011] SDK request budget: no per-run model-call cap on `Agent`; tool-call cap exists only in config
 - `Agent.__init__` / `run()` take no request or tool-call limit. `security.tool_policy.max_calls_per_run` (default 160) and `max_calls_per_tool` (default 80) exist only in `agents.json`. ReleaseMinion sets them to 24 and 12 in its runtime config.
+
+### [F-012] `output_type` does not enforce a JSON reply; DeepSeek answered with a Markdown table
+- **Building Block:** Typed outputs (`Agent(output_type=AnalysisResult)`)
+- **Observed:** with the schema described in `instructions`, DeepSeek returned a well-reasoned analysis as a Markdown table, prefixed with `releaseminion:` (compare #567). The SDK raised `AgentOutputValidationError` with the table as `raw_text`. Separately, when every list field had a default, a reply with the wrong keys validated as an **empty** result (silent failure). That one is a ReleaseMinion bug, now fixed by making the fields required.
+- **Workaround in ReleaseMinion:** every prompt ends with a JSON-only line, plus one in-session "restate as JSON" repair run (`telemetry.runs[].name == "analyst_json_repair"`).
+- **Product feedback:** a provider-level JSON / structured-output mode, or a schema hint injected by the SDK when `output_type` is set, would remove this class of failure.
