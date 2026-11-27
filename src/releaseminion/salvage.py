@@ -64,6 +64,21 @@ def _unwrap(data: dict[str, Any] | None) -> dict[str, Any] | None:
     return data
 
 
+def _finding_entries(data: dict) -> list[dict]:
+    """Per-finding objects under ``assessments``/``items``, or else the first
+    top-level list whose entries carry ``finding_id`` (models vary the key)."""
+    for key in ("assessments", "items"):
+        value = data.get(key)
+        if isinstance(value, list) and value:
+            return value
+    for key, value in data.items():
+        if key in ("edits", "changelog") or not isinstance(value, list) or not value:
+            continue
+        if all(isinstance(v, dict) and "finding_id" in v for v in value):
+            return value
+    return []
+
+
 def _pick(source: dict, keys: tuple[str, ...], default: Any = None) -> Any:
     for key in keys:
         if key in source:
@@ -99,8 +114,8 @@ def salvage_analysis(raw: str) -> AnalysisResult | None:
     if data is None:
         return None
     try:
-        entries = data.get("assessments", data.get("items"))
-        if not isinstance(entries, list) or not entries:
+        entries = _finding_entries(data)
+        if not entries:
             return None
         assessments, edits, changelog = [], [], []
         for item in entries:

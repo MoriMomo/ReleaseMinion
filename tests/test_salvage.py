@@ -75,3 +75,12 @@ def test_salvage_unwraps_bare_answer_object():
     raw = 'x: {"tool_calls":[{"name":"respond","arguments":' + _json.dumps(
         {"answer": _json.dumps(inner), "task_update": {}}) + "]  <- broken outer"
     assert salvage_analysis(raw).assessments[0].finding_id == "F01"
+
+
+def test_salvage_any_list_of_finding_objects():
+    """Live shape #4: top-level key 'findings' (any key holding finding_id dicts)."""
+    raw = ('releaseminion: {"findings":[{"finding_id":"F01","user_facing":true,'
+           '"severity":"high","note":"n","edits":[{"path":"README.md","old_text":"a",'
+           '"new_text":"b"}]}]}')
+    result = salvage_analysis(raw)
+    assert result.edits[0].target_file == "README.md"
