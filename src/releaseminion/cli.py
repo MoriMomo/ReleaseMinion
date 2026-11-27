@@ -324,6 +324,58 @@ def analyze(
     )
 
 
+@app.command()
+def apply(
+    run_id: str = typer.Option(..., "--run-id", help="Run id printed by analyze."),
+    repo: str = _repo_arg(),
+    agent_id: str = typer.Option("releaseminion", "--agent"),
+    max_model_requests: int = typer.Option(8, "--max-model-requests", min=1, max=30),
+    out: Path = typer.Option(Path("artifacts"), "--out", help="Artifacts root folder."),
+) -> None:
+    """Apply a run's verified edits, approving each exact diff interactively."""
+    import json
+
+    from openminion import ProviderError
+
+    from .applier import ApplyError, run_apply
+
+    run_dir = out / run_id
+    if not (run_dir / "bundle.json").exists():
+        _console.print(f"[red]no run found:[/red] {run_dir}")
+        raise typer.Exit(code=1)
+
+    def _confirm(diff: str) -> bool:
+        _console.print(diff, markup=False, highlight=False)
+        return typer.confirm("Apply this edit?", default=False)
+
+    try:
+        ledger, mode = run_apply(
+            run_dir, repo, agent_id=agent_id, confirm=_confirm,
+            max_model_requests=max_model_requests,
+        )
+    except ApplyError as exc:
+        _console.print(f"[red]cannot apply:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+    except ProviderError as exc:
+        _console.print(f"[red]provider error:[/red] {exc.code}: {exc.message}")
+        raise typer.Exit(code=1) from exc
+
+    from .artifacts import load_run
+
+    edits = [e.edit_id for e in load_run(run_dir).merged.accepted_edits]
+    table = Table(title=f"Apply run {run_id}  (mode: {mode})")
+    table.add_column("Edit")
+    table.add_column("Result")
+    for edit_id in edits:
+        table.add_row(edit_id, ledger.get(edit_id, "not attempted"))
+    _console.print(table)
+    (run_dir / "apply-ledger.json").write_text(
+        json.dumps({"mode": mode, "ledger": ledger}, indent=2), encoding="utf-8"
+    )
+    ok = all(ledger.get(e) in {"applied", "denied"} for e in edits)
+    raise typer.Exit(code=0 if ok else 1)
+
+
 def main() -> None:
     app()
 
