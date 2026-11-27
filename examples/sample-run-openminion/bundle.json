@@ -1,6 +1,6 @@
 {
   "run_id": "20261127T102627Z-4d97",
-  "repo": "D:\\pasti_berhasil\\codee\\Kuliah\\Lombadll\\Lomba\\cortensor\\openminion-dev",
+  "repo": "<workspace>\\openminion-dev",
   "base_ref": "v0.1.24",
   "head_ref": "dev",
   "head_commit": "0c99b45439b39145f0cf7c86b6fb676bd06b447d",
