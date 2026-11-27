@@ -215,3 +215,12 @@ Target checkout: `openminion-dev` (`dev @ 4bdc03a5a`, `openminion 0.1.24`, Windo
 - `verify smoke` (before and after `run hello`), `doctor --json` (`ok: true`), and `doctor --check-turn --json` (`ok: true`) all exited `0` in clean temp `--config` runs on `4bdc03a5a` (Phase 1's `stale_heartbeat_failed` did not reproduce in a fresh `--config` temp run, though Windows `chmod 750`/`640` filesystem warnings still emit).
 - `cortensor-portal` error stub (`502` envelope, `502 router_v4_correlation_mismatch`, `422` missing `X-Request-ID`, `402`, `429` int & HTTP-date, `400` tool rejection) handled all failures with `reqs=1` and preserved `upstream_code`, `request_id`, and `retry_after`. (Only `non_sse_json_on_stream` on `run_stream()` triggered `reqs=3`.)
 - `subagent()` `output_type`, `approval_callback`, delegated `MemoryNamespace` read, nested `subagent`, child tool isolation (no registry leak), and immediate Windows `TemporaryDirectory.cleanup()` (no locked SQLite handles) all passed cleanly.
+
+### Re-verification on `dev @ 0c99b4543` (2026-11-27, 24 commits after `4bdc03a5a`)
+
+- **[F-001]** Reproduces. Router 429 → `PROVIDER_ERROR`, `reqs=3`, `details={'reason_code': 'provider_error'}`. Portal is still correct. Draft: `bug_reports/F-001-router-rate-limit.md`.
+- **[F-002]** Reproduces (probe case B2, `UnknownProfileError`). Draft: `bug_reports/F-002-default-agent.md`.
+- **[F-003]** Reproduces (probe case A, child `raw.agent_id='openminion'`). Draft: `bug_reports/F-003-subagent-agent-id.md`.
+- **[F-004]** Reproduces. `skillctl --config <missing> list`, `retrievectl --config <missing> status` and `a2actl --config <missing> agents list` all exit `rc=0`. Draft: `bug_reports/F-004-missing-config.md`.
+- **[F-005]** Reproduces (`agent status --agent-id does-not-exist` right after `config init` → `OperationalError: no such table: daemon_registry`, `rc=1`). Draft: `bug_reports/F-005-daemon-registry.md`.
+- **Probe note:** `probe_clis.py` crashes with `UnicodeEncodeError` on a cp1252 console unless `PYTHONIOENCODING=utf-8` is set. Its `a2actl` case uses an invalid `status` subcommand, so F-004's `a2actl` part was re-checked by hand.
