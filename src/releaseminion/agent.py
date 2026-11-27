@@ -160,11 +160,12 @@ _ANALYST_INSTRUCTIONS = (
     "files listed in its hits. For an undocumented_surface item with a "
     "candidate_doc, you may draft one DocEdit that adds a short mention there. "
     "Rules for edits: edit ONLY files named in that item's hits or candidate_doc; "
-    "old_text must be copied exactly from the file at the head ref (read it with "
-    "doc_excerpt first) and must occur exactly once, so include enough surrounding "
-    "text; use source_symbol to learn what replaced a removed symbol and never "
-    "invent APIs. Add one changelog entry per user-facing item. Use edit_id values "
-    "E01, E02, ... Return only JSON matching the schema."
+    "old_text must be copied exactly from a hit or anchor line shown in the item "
+    "(without the line-number prefix) and must occur exactly once, so prefer a "
+    "whole line; ground every edit in the item's evidence (source, mentions, "
+    "anchor lines) and never invent APIs. Add one changelog entry per "
+    "user-facing item. Use edit_id values E01, E02, ... Return only JSON matching "
+    "the schema."
 )
 
 _VERIFIER_INSTRUCTIONS = (
@@ -197,62 +198,80 @@ def run_analysis(
 ):
     """Analyst (+ optional verifier subagent) over ``items``.
 
-    Returns ``(AnalysisResult, VerifierReport | None, telemetry)``. The budget is
-    checked before any model call. Telemetry records one entry per agent run with
-    wall time and the SDK's run stats (tool rounds, tokens when reported).
+    The analyst runs WITHOUT tools: its evidence is prefetched into each item
+    (OpenMinion 0.1.24 rejects an entry response with several parallel tool calls
+    and returns a canned clarify text, see FINDINGS F-008). The verifier gets the
+    read-only tools; if it hits that same rejection it is re-run once without
+    tools and ``telemetry["verifier_mode"]`` records the fallback.
+
+    Budget (agent runs, worst case): analyst 1, +2 with ``verify`` (verifier and
+    its possible fallback). Checked before any model call.
     """
     import json
     import time
 
     from .schemas import AnalysisResult, VerifierReport
 
-    planned = 2 if verify else 1
+    planned = 3 if verify else 1
     if planned > max_model_requests:
         raise ModelRequestBudgetError(
-            f"run needs {planned} agent run(s) but max_model_requests={max_model_requests}"
+            f"run may need {planned} agent run(s) but max_model_requests={max_model_requests}"
         )
 
-    from openminion import Agent, subagent
+    import openminion
 
     payload = json.dumps([i.model_dump(mode="json") for i in items], separators=(",", ":"))
-    telemetry: dict = {"runs": []}
+    telemetry: dict = {"runs": [], "verifier_mode": None}
 
     def _timed(name, agent, prompt):
         start = time.perf_counter()
-        result = agent.run(prompt)
-        telemetry["runs"].append(
-            {
-                "name": name,
-                "elapsed_ms": round((time.perf_counter() - start) * 1000, 1),
-                "stats": dict(result.stats or {}),
-            }
-        )
-        return result
+        entry: dict = {"name": name}
+        try:
+            result = agent.run(prompt)
+            entry["stats"] = dict(result.stats or {})
+            return result
+        except Exception as exc:
+            entry["error"] = type(exc).__name__
+            raise
+        finally:
+            entry["elapsed_ms"] = round((time.perf_counter() - start) * 1000, 1)
+            telemetry["runs"].append(entry)
 
     verifier_report = None
-    with Agent(
+    with openminion.Agent(
         agent_id=agent_id,
         name="analyst",
         instructions=_ANALYST_INSTRUCTIONS,
         output_type=AnalysisResult,
-        tools=tools,
         session_id=session_id,
     ) as analyst:
         analysis = _renumber_edits(
             _timed("analyst", analyst, "Analyze these drift items:\n" + payload).output
         )
         if verify:
-            reviewer = subagent(
-                analyst,
-                name="verifier",
-                instructions=_VERIFIER_INSTRUCTIONS,
-                tools=tools,
-                output_type=VerifierReport,
-                timeout_seconds=180,
-            )
             prompt = (
                 "Findings:\n" + payload + "\n\nAnalyst edits:\n"
                 + json.dumps([e.model_dump() for e in analysis.edits], separators=(",", ":"))
             )
-            verifier_report = _timed("verifier", reviewer, prompt).output
+
+            def _verifier(with_tools: bool):
+                return openminion.subagent(
+                    analyst,
+                    name="verifier",
+                    instructions=_VERIFIER_INSTRUCTIONS
+                    + ("" if with_tools else " Use only the evidence in each finding."),
+                    tools=tools if with_tools else None,
+                    output_type=VerifierReport,
+                    timeout_seconds=180,
+                )
+
+            try:
+                verifier_report = _timed("verifier", _verifier(True), prompt).output
+                telemetry["verifier_mode"] = "tools"
+            except openminion.AgentOutputValidationError as exc:
+                telemetry["verifier_tools_error"] = (exc.raw_text or "")[:300]
+                verifier_report = _timed(
+                    "verifier_fallback", _verifier(False), prompt
+                ).output
+                telemetry["verifier_mode"] = "no_tools_fallback"
     return analysis, verifier_report, telemetry

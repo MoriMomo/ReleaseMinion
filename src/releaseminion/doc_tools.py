@@ -99,3 +99,57 @@ def make_read_tools(
         )
 
     return [doc_excerpt, source_symbol, doc_search]
+
+
+def gather_evidence(
+    repo: str,
+    base_ref: str,
+    head_ref: str,
+    item,
+    package_root: str,
+    head_docs: dict[str, str],
+    max_total: int = 3000,
+) -> list[str]:
+    """Deterministic, bounded evidence for one AnalysisItem (prefetched for the model).
+
+    * the symbol's source at the side where it exists (exports only)
+    * up to 5 head-doc lines containing the symbol as a plain substring
+    * for an undocumented item with a candidate doc: anchor lines from that doc
+      that mention sibling items, so an insertion point can be quoted exactly
+    """
+    from .crosscheck import _mention_tokens
+
+    evidence: list[str] = []
+    if item.surface == "public_export":
+        ref = base_ref if item.change == "removed" else head_ref
+        side = "base" if item.change == "removed" else "head"
+        source = read_source_symbol(repo, ref, item.symbol, package_root, max_chars=800)
+        if source != "not found":
+            evidence.append(f"source@{side} {source}")
+
+    mentions = [
+        f"{path}:{number}: {line.strip()[:200]}"
+        for path in sorted(head_docs)
+        for number, line in enumerate(head_docs[path].splitlines(), start=1)
+        if item.symbol in line
+    ][:5]
+    if mentions:
+        evidence.append("mentions\n" + "\n".join(mentions))
+
+    if item.candidate_doc and item.candidate_doc in head_docs:
+        lines = head_docs[item.candidate_doc].splitlines()
+        anchors = [
+            f"{n}: {line}"
+            for n, line in enumerate(lines, start=1)
+            if _mention_tokens(item.surface, line)
+        ][:5]
+        if anchors:
+            evidence.append(f"anchor {item.candidate_doc}\n" + "\n".join(anchors))
+
+    out, used = [], 0
+    for chunk in evidence:
+        chunk = chunk[: max(0, max_total - used)]
+        if chunk:
+            out.append(chunk)
+            used += len(chunk)
+    return out

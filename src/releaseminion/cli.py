@@ -227,7 +227,7 @@ def analyze(
     max_findings: int = typer.Option(10, "--max-findings", min=1, max=50),
     max_model_requests: int = typer.Option(
         8, "--max-model-requests", min=1, max=30,
-        help="Cap on agent runs (analyst=1, +1 with --verify). Tool rounds are measured, not capped.",
+        help="Cap on agent runs (analyst=1; --verify adds up to 2: verifier + fallback). Model calls inside a run are measured, not capped.",
     ),
     agent_id: str = typer.Option("releaseminion", "--agent"),
     verify: bool = typer.Option(False, "--verify", help="Run the verifier subagent."),
@@ -239,7 +239,7 @@ def analyze(
     from .artifacts import RunBundle, new_run_id, write_run
     from .collectors import _git, _read_blobs
     from .crosscheck import collect_doc_texts, cross_check
-    from .doc_tools import make_read_tools
+    from .doc_tools import gather_evidence, make_read_tools
     from .merge import MergedResult, merge
     from .patcher import build_patch
     from .schemas import build_items
@@ -258,6 +258,8 @@ def analyze(
         raise typer.Exit(code=1) from exc
 
     items = build_items(report, cross_check(report, head_facts, head_docs))
+    for item in items:
+        item.evidence = gather_evidence(repo, base, head, item, package_root, head_docs)
     run_id = new_run_id()
     bundle = RunBundle(
         run_id=run_id, repo=str(Path(repo).resolve()), base_ref=base, head_ref=head,

@@ -25,6 +25,7 @@ class AnalysisItem(BaseModel):
     kind: str | None = None  # "stale_doc_ref" | "undocumented_surface" | None
     hits: list[DocHit] = Field(default_factory=list)
     candidate_doc: str | None = None
+    evidence: list[str] = Field(default_factory=list)  # prefetched, bounded
 
 
 def build_items(

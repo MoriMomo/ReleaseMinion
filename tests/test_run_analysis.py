@@ -1,0 +1,82 @@
+"""run_analysis wiring with fake OpenMinion agents (no model, no runtime)."""
+
+from typing import ClassVar
+
+import openminion
+import pytest
+
+from releaseminion import agent as agent_module
+from releaseminion.schemas import AnalysisItem, AnalysisResult, DocEdit, VerifierReport
+
+
+class _Result:
+    def __init__(self, output):
+        self.output, self.stats = output, {"llm_calls": 1}
+
+
+class _FakeAgent:
+    created: ClassVar[list] = []
+
+    def __init__(self, **kwargs):
+        self.kwargs = kwargs
+        _FakeAgent.created.append(kwargs)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def run(self, prompt):
+        edit = DocEdit(edit_id="X", finding_id="F01", target_file="docs/a.md",
+                       old_text="a", new_text="b", rationale="r")
+        return _Result(AnalysisResult(edits=[edit, edit.model_copy()]))
+
+
+class _Verifier:
+    def __init__(self, fail):
+        self.fail = fail
+
+    def run(self, prompt):
+        if self.fail:
+            raise openminion.AgentOutputValidationError("canned clarify", raw_text="I could not")
+        return _Result(VerifierReport())
+
+
+@pytest.fixture
+def fakes(monkeypatch):
+    _FakeAgent.created = []
+    calls = []
+
+    def _subagent(parent, **kwargs):
+        calls.append(kwargs)
+        return _Verifier(fail=bool(kwargs.get("tools")))
+
+    monkeypatch.setattr(openminion, "Agent", _FakeAgent)
+    monkeypatch.setattr(openminion, "subagent", _subagent)
+    return calls
+
+
+ITEMS = [AnalysisItem(finding_id="F01", surface="public_export", change="removed", symbol="x")]
+
+
+def test_analyst_runs_without_tools_and_ids_renumbered(fakes):
+    analysis, _, _ = agent_module.run_analysis(
+        ITEMS, ["tool"], agent_id="a", session_id="s", verify=False, max_model_requests=8)
+    assert "tools" not in _FakeAgent.created[0] or not _FakeAgent.created[0]["tools"]
+    assert [e.edit_id for e in analysis.edits] == ["E01", "E02"]
+
+
+def test_verifier_falls_back_without_tools(fakes):
+    _, verifier, telemetry = agent_module.run_analysis(
+        ITEMS, ["tool"], agent_id="a", session_id="s", verify=True, max_model_requests=8)
+    assert verifier == VerifierReport()
+    assert [bool(c.get("tools")) for c in fakes] == [True, False]
+    assert telemetry["verifier_mode"] == "no_tools_fallback"
+    assert [r["name"] for r in telemetry["runs"]] == ["analyst", "verifier", "verifier_fallback"]
+
+
+def test_verify_budget_counts_fallback(fakes):
+    with pytest.raises(agent_module.ModelRequestBudgetError):
+        agent_module.run_analysis(
+            ITEMS, ["tool"], agent_id="a", session_id="s", verify=True, max_model_requests=2)

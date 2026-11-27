@@ -39,6 +39,27 @@ def test_invalid_path_rejected(tiny_repo):
     assert read_doc_excerpt(repo, "v2", "C:/secret.md", "x") == "invalid path"
 
 
+def test_gather_evidence_removed_and_undocumented(tiny_repo):
+    from releaseminion.crosscheck import collect_doc_texts
+    from releaseminion.doc_tools import gather_evidence
+    from releaseminion.schemas import AnalysisItem
+
+    repo = str(tiny_repo)
+    docs = collect_doc_texts(repo, "v2")
+    removed = AnalysisItem(finding_id="F01", surface="public_export", change="removed",
+                           symbol="old_fn", kind="stale_doc_ref")
+    ev = gather_evidence(repo, "v1", "v2", removed, "src/pkg", docs)
+    assert any("def old_fn" in e for e in ev)
+    assert any("docs/guide.md:3:" in e for e in ev)
+
+    added = AnalysisItem(finding_id="F02", surface="cli_flag", change="added",
+                         symbol="--new-flag", kind="undocumented_surface",
+                         candidate_doc="docs/guide.md")
+    ev = gather_evidence(repo, "v1", "v2", added, "src/pkg", docs)
+    assert any(e.startswith("anchor docs/guide.md") and "5: Use `pkg run" in e for e in ev)
+    assert sum(len(e) for e in ev) <= 3000
+
+
 def test_make_read_tools_returns_three_decorated(tiny_repo):
     tools = make_read_tools(str(tiny_repo), "v1", "v2", "src/pkg", "docs")
     names = [t.tool_decl.name for t in tools]
