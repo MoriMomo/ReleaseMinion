@@ -253,3 +253,13 @@ Target checkout: `openminion-dev` (`dev @ 4bdc03a5a`, `openminion 0.1.24`, Windo
 - **Observed:** with the schema described in `instructions`, DeepSeek returned a well-reasoned analysis as a Markdown table, prefixed with `releaseminion:` (compare #567). The SDK raised `AgentOutputValidationError` with the table as `raw_text`. Separately, when every list field had a default, a reply with the wrong keys validated as an **empty** result (silent failure). That one is a ReleaseMinion bug, now fixed by making the fields required.
 - **Workaround in ReleaseMinion:** every prompt ends with a JSON-only line, plus one in-session "restate as JSON" repair run (`telemetry.runs[].name == "analyst_json_repair"`).
 - **Product feedback:** a provider-level JSON / structured-output mode, or a schema hint injected by the SDK when `output_type` is set, would remove this class of failure.
+
+### [F-013] Session history does not carry a large first-turn payload into the next turn
+- **Observed:** a second `Agent.run()` in the same `session_id` ("restate your previous answer as JSON") was answered with: "The finding items were not present in this turn — only the instruction wrapper arrived". Context compaction or summarization drops the ~9 KB first message.
+- **Workaround:** repair prompts are self-contained (they re-send the items plus the prose answer).
+
+### [F-014] Brain decision calls are hard-capped at 2000 output tokens
+- **Observed:** `llm.call.completed {purpose: entry, finish_reason: length, configured_output_limit: 2000, output_tokens: 4096}`, followed by `brain.entry {reason_code: llm_empty_response}`. The run returned "I hit an internal decision error before I could continue safely on this turn."
+- **Root cause:** `modules/brain/loop/orchestration.py:577`, `budget_max_tokens = min(2000, state.budgets_remaining.tokens)`. This can't be configured from `Agent` or `agents.json`. DeepSeek's reasoning tokens count against it.
+- **Workaround:** ReleaseMinion analyzes and verifies in batches of 4 items.
+- **Candidate for Upstream Issue?** Yes. Structured-output agents need a configurable output budget, and truncation should surface as a typed error rather than a canned "internal decision error".

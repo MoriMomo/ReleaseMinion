@@ -127,3 +127,31 @@ def test_budget_counts_repair_runs(fakes):
     with pytest.raises(agent_module.ModelRequestBudgetError):
         agent_module.run_analysis(
             ITEMS, [], agent_id="a", session_id="s", verify=True, max_model_requests=3)
+
+
+def _items(n):
+    return [AnalysisItem(finding_id=f"F{i:02d}", surface="public_export", change="removed",
+                         symbol=f"s{i}") for i in range(1, n + 1)]
+
+
+def test_items_are_analyzed_in_batches_of_four(fakes, monkeypatch):
+    prompts = []
+    orig = _FakeAgent.run
+
+    def _spy(self, prompt):
+        prompts.append(prompt)
+        return orig(self, prompt)
+
+    monkeypatch.setattr(_FakeAgent, "run", _spy)
+    analysis, _, telemetry = agent_module.run_analysis(
+        _items(9), [], agent_id="a", session_id="s", verify=False, max_model_requests=8)
+    assert len(prompts) == 3
+    assert '"F05"' in prompts[1] and '"F04"' not in prompts[1]
+    assert [r["batch"] for r in telemetry["runs"]] == ["1/3", "2/3", "3/3"]
+    assert [e.edit_id for e in analysis.edits] == [f"E{i:02d}" for i in range(1, 7)]
+
+
+def test_budget_scales_with_batches(fakes):
+    with pytest.raises(agent_module.ModelRequestBudgetError, match="12"):
+        agent_module.run_analysis(
+            _items(9), [], agent_id="a", session_id="s", verify=True, max_model_requests=11)

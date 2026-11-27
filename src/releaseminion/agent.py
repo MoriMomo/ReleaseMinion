@@ -189,11 +189,7 @@ _JSON_ONLY = (
 )
 
 
-def _renumber_edits(analysis):
-    """Guarantee unique, stable edit ids before the verifier sees them."""
-    for index, edit in enumerate(analysis.edits, start=1):
-        edit.edit_id = f"E{index:02d}"
-    return analysis
+BATCH_SIZE = 4
 
 
 def run_analysis(
@@ -204,43 +200,44 @@ def run_analysis(
     session_id: str,
     verify: bool,
     max_model_requests: int,
+    batch_size: int = BATCH_SIZE,
 ):
-    """Analyst (+ optional verifier subagent) over ``items``.
+    """Analyst (+ optional verifier subagent) over ``items``, in small batches.
 
-    The analyst runs WITHOUT tools: its evidence is prefetched into each item
-    (OpenMinion 0.1.24 rejects an entry response with several parallel tool calls
-    and returns a canned clarify text, see FINDINGS F-008). The verifier gets the
-    read-only tools; if it hits that same rejection it is re-run once without
-    tools and ``telemetry["verifier_mode"]`` records the fallback.
+    * Batches: OpenMinion 0.1.24 caps every decision call at 2000 output tokens
+      (``brain/loop/orchestration.py``), so a 10-item JSON answer plus model
+      reasoning is truncated (``finish_reason=length``, F-014). Each batch's
+      answer fits.
+    * The analyst runs WITHOUT tools on prefetched evidence (parallel tool calls
+      at entry are rejected, F-008). A prose reply gets one self-contained
+      "restate as JSON" repair (F-012/F-013).
+    * The verifier gets READ_ONLY tools and a lean prompt; if the SDK rejects
+      the tool run it is re-run once tool-free (``telemetry["verifier_mode"]``).
 
-    Budget (agent runs, worst case): analyst 1 + one JSON repair; ``verify`` adds
-    the verifier + its possible tool-free fallback. Checked before any model call.
+    Budget (agent runs, worst case) per batch: analyst + repair = 2, ``verify``
+    adds verifier + fallback = 4. Checked before any model call.
     """
     import json
     import time
 
     from .schemas import AnalysisResult, VerifierReport
 
-    # Worst case: analyst + one JSON repair; verifier + tool-free fallback.
-    planned = 4 if verify else 2
+    batches = [items[i : i + batch_size] for i in range(0, len(items), batch_size)]
+    planned = len(batches) * (4 if verify else 2)
     if planned > max_model_requests:
         raise ModelRequestBudgetError(
-            f"run may need {planned} agent run(s) but max_model_requests={max_model_requests}"
+            f"run may need {planned} agent run(s) for {len(batches)} batch(es) "
+            f"but max_model_requests={max_model_requests}"
         )
 
     import openminion
 
-    payload = json.dumps([i.model_dump(mode="json") for i in items], separators=(",", ":"))
-    # The tool-mode verifier fetches its own evidence; a lean prompt keeps it under
-    # the subagent's context budget (it overflowed live with evidence included).
-    lean = json.dumps(
-        [i.model_dump(mode="json", exclude={"evidence"}) for i in items], separators=(",", ":")
-    )
-    telemetry: dict = {"runs": [], "verifier_mode": None}
+    telemetry: dict = {"runs": [], "verifier_mode": None, "batches": len(batches)}
+    current_batch = ["1/1"]
 
     def _timed(name, agent, prompt):
         start = time.perf_counter()
-        entry: dict = {"name": name}
+        entry: dict = {"name": name, "batch": current_batch[0]}
         try:
             result = agent.run(prompt)
             entry["stats"] = dict(result.stats or {})
@@ -253,7 +250,14 @@ def run_analysis(
             entry["elapsed_ms"] = round((time.perf_counter() - start) * 1000, 1)
             telemetry["runs"].append(entry)
 
-    verifier_report = None
+    def _dump(batch, *, lean: bool) -> str:
+        exclude = {"evidence"} if lean else None
+        return json.dumps(
+            [i.model_dump(mode="json", exclude=exclude) for i in batch], separators=(",", ":")
+        )
+
+    combined = AnalysisResult(assessments=[], edits=[], changelog=[])
+    verdicts = VerifierReport(findings=[], edits=[]) if verify else None
     with openminion.Agent(
         agent_id=agent_id,
         name="analyst",
@@ -261,32 +265,40 @@ def run_analysis(
         output_type=AnalysisResult,
         session_id=session_id,
     ) as analyst:
-        try:
-            reply = _timed(
-                "analyst", analyst, "Analyze these drift items:\n" + payload + _JSON_ONLY
-            )
-        except openminion.AgentOutputValidationError as exc:
-            # Live DeepSeek sometimes answers in a Markdown table despite output_type.
-            # Ask once to restate it as JSON; the prompt is self-contained because the
-            # session history does not carry the first (large) payload forward.
-            prose = (exc.raw_text or "")[:12000]
-            telemetry["analyst_prose_reply"] = prose[:500]
-            reply = _timed(
-                "analyst_json_repair",
-                analyst,
-                "Drift items:\n" + payload
-                + "\n\nYour analysis of these items (not in the required format):\n"
-                + prose
-                + "\n\nRestate exactly that analysis as the required JSON object."
-                + _JSON_ONLY,
-            )
-        analysis = _renumber_edits(reply.output)
-        if verify:
+        for index, batch in enumerate(batches, start=1):
+            current_batch[0] = f"{index}/{len(batches)}"
+            payload = _dump(batch, lean=False)
+            try:
+                reply = _timed(
+                    "analyst", analyst, "Analyze these drift items:\n" + payload + _JSON_ONLY
+                )
+            except openminion.AgentOutputValidationError as exc:
+                prose = (exc.raw_text or "")[:12000]
+                telemetry.setdefault("analyst_prose_replies", []).append(prose[:500])
+                reply = _timed(
+                    "analyst_json_repair",
+                    analyst,
+                    "Drift items:\n" + payload
+                    + "\n\nYour analysis of these items (not in the required format):\n"
+                    + prose
+                    + "\n\nRestate exactly that analysis as the required JSON object."
+                    + _JSON_ONLY,
+                )
+            result = reply.output
+            offset = len(combined.edits)
+            for n, edit in enumerate(result.edits, start=offset + 1):
+                edit.edit_id = f"E{n:02d}"
+            combined.assessments += result.assessments
+            combined.edits += result.edits
+            combined.changelog += result.changelog
+
+            if not verify:
+                continue
             edits_json = json.dumps(
-                [e.model_dump() for e in analysis.edits], separators=(",", ":")
+                [e.model_dump() for e in result.edits], separators=(",", ":")
             )
 
-            def _prompt(findings: str) -> str:
+            def _prompt(findings: str, edits_json: str = edits_json) -> str:
                 return (
                     "Findings:\n" + findings + "\n\nAnalyst edits:\n" + edits_json + _JSON_ONLY
                 )
@@ -303,12 +315,20 @@ def run_analysis(
                 )
 
             try:
-                verifier_report = _timed("verifier", _verifier(True), _prompt(lean)).output
-                telemetry["verifier_mode"] = "tools"
+                report = _timed(
+                    "verifier", _verifier(True), _prompt(_dump(batch, lean=True))
+                ).output
+                mode = "tools"
             except openminion.AgentOutputValidationError as exc:
-                telemetry["verifier_tools_error"] = (exc.raw_text or "")[:300]
-                verifier_report = _timed(
+                telemetry.setdefault("verifier_tools_errors", []).append(
+                    (exc.raw_text or "")[:300]
+                )
+                report = _timed(
                     "verifier_fallback", _verifier(False), _prompt(payload)
                 ).output
-                telemetry["verifier_mode"] = "no_tools_fallback"
-    return analysis, verifier_report, telemetry
+                mode = "no_tools_fallback"
+            previous = telemetry["verifier_mode"]
+            telemetry["verifier_mode"] = mode if previous in (None, mode) else "mixed"
+            verdicts.findings += report.findings
+            verdicts.edits += report.edits
+    return combined, verdicts, telemetry
