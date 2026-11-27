@@ -20,3 +20,13 @@ def test_scrub_removes_home_and_keys(tmp_path):
     assert "sk-ABCDEF" not in text
     assert "secret-value-xyz" not in text
     assert json.loads((out / "bundle.json").read_text(encoding="utf-8"))["repo"] == "~\\proj\\openminion-dev"
+
+
+def test_scrub_redacts_extra_paths_like_workspace(tmp_path):
+    """Review Important 3: repos outside the home folder leaked their full path."""
+    run = tmp_path / "run"
+    run.mkdir()
+    (run / "bundle.json").write_text(json.dumps({"repo": r"D:\work\me\proj\repo"}), encoding="utf-8")
+    out = tmp_path / "out"
+    scrub(run, out, home=r"C:\Users\x", secrets=[], extra_paths=[r"D:\work\me\proj"])
+    assert json.loads((out / "bundle.json").read_text(encoding="utf-8"))["repo"] == r"<workspace>\repo"

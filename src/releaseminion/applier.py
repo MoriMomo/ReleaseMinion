@@ -82,6 +82,8 @@ def make_apply_tool(repo: str, edits: dict[str, DocEdit], ledger: dict[str, str]
         if edit is None:
             ledger[edit_id] = "unknown edit"
             return ledger[edit_id]
+        if ledger.get(edit_id) == "applied":
+            return "already applied"  # model repeated the id; keep the ledger truthful
         path = Path(repo) / edit.target_file
         current = _read(path)
         try:
@@ -110,6 +112,8 @@ def make_approval_callback(
         edit = edits.get(edit_id)
         if tool_name != "apply_doc_edit" or edit is None:
             return False
+        if ledger.get(edit_id) == "applied":
+            return False  # already written; do not prompt or overwrite the record
         header = f"{edit.edit_id} ({edit.finding_id}): {edit.rationale}\n"
         if confirm(header + render_edit_diff(repo, edit)):
             return True
@@ -118,6 +122,9 @@ def make_approval_callback(
 
     return approval_callback
 
+
+# Generous: the turn includes the human reading and approving every diff.
+RUN_TIMEOUT_SECONDS = 1800
 
 _APPLIER_INSTRUCTIONS = (
     "You apply pre-reviewed documentation edits. Call the apply_doc_edit tool once "
@@ -160,11 +167,17 @@ def run_apply(
             forced_tools=["apply_doc_edit"],
             session_id=f"releaseminion-{bundle.run_id}",
         ) as applier:
+            # Human review time is spent inside the turn (the approval callback
+            # blocks), so the SDK's 90 s default would cancel a slow reader.
             applier.run(
-                "Apply these edit_ids: " + ", ".join(edits), approval_callback=callback
+                "Apply these edit_ids: " + ", ".join(edits),
+                approval_callback=callback,
+                timeout_seconds=RUN_TIMEOUT_SECONDS,
             )
     except openminion.ProviderError:
         mode = "provider_error"
+    except openminion.TurnTimeoutError:
+        mode = "turn_timeout"
 
     remaining = [edit_id for edit_id in edits if edit_id not in ledger]
     if remaining:

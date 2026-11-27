@@ -34,10 +34,10 @@ def test_apply_tool_writes_and_reads_back(tiny_repo):
 
 
 def test_apply_tool_stale_second_run(tiny_repo):
-    ledger = {}
-    tool = make_apply_tool(str(tiny_repo), {"E01": _edit()}, ledger)
-    tool("E01")
+    make_apply_tool(str(tiny_repo), {"E01": _edit()}, {})("E01")
     before = _guide(tiny_repo)
+    ledger = {}  # a second apply run starts with a fresh ledger
+    tool = make_apply_tool(str(tiny_repo), {"E01": _edit()}, ledger)
     assert tool("E01") == "stale: old_text not found"
     assert ledger["E01"] == "stale: old_text not found"
     assert _guide(tiny_repo) == before
@@ -110,7 +110,7 @@ def test_run_apply_falls_back_when_agent_skips_tool(tiny_repo, tmp_path, monkeyp
         def __exit__(self, *exc):
             return False
 
-        def run(self, prompt, approval_callback=None):
+        def run(self, prompt, approval_callback=None, **kwargs):
             return None  # e.g. SDK canned clarify: no tool call happened
 
     monkeypatch.setattr(openminion, "Agent", _IdleAgent)
@@ -126,3 +126,60 @@ def test_run_apply_falls_back_when_agent_skips_tool(tiny_repo, tmp_path, monkeyp
     assert mode == "agent+direct_fallback"
     assert ledger == {"E01": "applied", "E02": "denied"}
     assert "Call `new_fn` to start" in _guide(tiny_repo)
+
+
+def _bundle_dir(tiny_repo, tmp_path, edits):
+    from releaseminion.artifacts import RunBundle, write_run
+    from releaseminion.delta import DriftReport
+    from releaseminion.merge import MergedResult
+
+    run_dir = tmp_path / "run"
+    write_run(run_dir, RunBundle(
+        run_id="r1", repo=str(tiny_repo), base_ref="v1", head_ref="v2",
+        head_commit=_head(tiny_repo), drift=DriftReport(base_ref="v1", head_ref="v2"),
+        merged=MergedResult(accepted_edits=edits)))
+    return run_dir
+
+
+def test_turn_timeout_during_human_approval_falls_back(tiny_repo, tmp_path, monkeypatch):
+    """Review Critical 1: approval time counts against the turn deadline."""
+    import openminion
+
+    from releaseminion.applier import RUN_TIMEOUT_SECONDS, run_apply
+
+    seen = {}
+
+    class _SlowAgent:
+        def __init__(self, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def run(self, prompt, approval_callback=None, timeout_seconds=None):
+            seen["timeout"] = timeout_seconds
+            raise openminion.TurnTimeoutError("Turn execution timed out after 90.00 seconds.")
+
+    monkeypatch.setattr(openminion, "Agent", _SlowAgent)
+    run_dir = _bundle_dir(tiny_repo, tmp_path, [_edit()])
+    ledger, mode = run_apply(run_dir, str(tiny_repo), agent_id=None,
+                             confirm=lambda diff: True, max_model_requests=8)
+    assert seen["timeout"] == RUN_TIMEOUT_SECONDS >= 1800
+    assert ledger == {"E01": "applied"}
+    assert mode == "turn_timeout+direct_fallback"
+
+
+def test_repeated_tool_call_keeps_applied_and_does_not_prompt(tiny_repo):
+    """Review Important 1: a model repeating an edit id must not corrupt the ledger."""
+    ledger, prompts = {}, []
+    edits = {"E01": _edit()}
+    tool = make_apply_tool(str(tiny_repo), edits, ledger)
+    callback = make_approval_callback(edits, str(tiny_repo), ledger,
+                                      confirm=lambda d: prompts.append(d) or True)
+    assert callback("apply_doc_edit", {"edit_id": "E01"}, "a") and tool("E01") == "applied"
+    assert callback("apply_doc_edit", {"edit_id": "E01"}, "b") is False
+    assert tool("E01") == "already applied"
+    assert ledger == {"E01": "applied"} and len(prompts) == 1

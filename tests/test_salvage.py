@@ -84,3 +84,11 @@ def test_salvage_any_list_of_finding_objects():
            '"new_text":"b"}]}]}')
     result = salvage_analysis(raw)
     assert result.edits[0].target_file == "README.md"
+
+
+def test_salvage_verifier_collects_nested_edit_verdicts():
+    """Review Important 2: a nested REJECT must not vanish (-> accepted unverified)."""
+    raw = ('{"findings":[{"finding_id":"F01","verdict":"CONFIRMED","reason":"ok",'
+           '"edits":[{"edit_id":"E01","verdict":"REJECT","reason":"wrong"}]}]}')
+    report = salvage_verifier(raw)
+    assert [(e.edit_id, e.verdict) for e in report.edits] == [("E01", "REJECT")]

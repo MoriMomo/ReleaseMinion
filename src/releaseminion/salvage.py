@@ -142,9 +142,15 @@ def salvage_verifier(raw: str) -> VerifierReport | None:
     if data is None:
         return None
     findings = data.get("findings", data.get("items"))
+    if not isinstance(findings, list) or not findings:
+        return None
+    # Edit verdicts may be top-level or nested per finding; a nested REJECT must
+    # never vanish (merge would then accept that edit as "unverified").
+    edits = list(data.get("edits") or [])
+    for finding in findings:
+        if isinstance(finding, dict):
+            edits += [e for e in (_pick(finding, _EDIT_LISTS) or []) if isinstance(e, dict)]
     try:
-        return VerifierReport.model_validate(
-            {"findings": findings or [], "edits": data.get("edits") or []}
-        ) if isinstance(findings, list) and findings else None
+        return VerifierReport.model_validate({"findings": findings, "edits": edits})
     except ValidationError:
         return None

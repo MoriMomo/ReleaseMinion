@@ -18,3 +18,15 @@ def test_demo_repo_has_real_looking_drift(tmp_path):
 def test_demo_repo_is_idempotent(tmp_path):
     first = make_demo_repo(tmp_path / "demo")
     assert make_demo_repo(tmp_path / "demo") == first
+
+
+def test_demo_repo_refuses_to_delete_a_foreign_folder(tmp_path):
+    """Review Important 4: never rmtree a real checkout passed by mistake."""
+    import pytest
+
+    real = tmp_path / "real-checkout"
+    real.mkdir()
+    (real / "precious.txt").write_text("work", encoding="utf-8")
+    with pytest.raises(ValueError, match="not a ReleaseMinion demo repo"):
+        make_demo_repo(real)
+    assert (real / "precious.txt").exists()
