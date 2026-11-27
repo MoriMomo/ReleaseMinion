@@ -34,7 +34,10 @@ def build_items(
     """Stable ``F01``.. ids in report order, doc findings merged by (surface, symbol)."""
     by_key = {(d.surface, d.symbol): d for d in doc_findings}
     items: list[AnalysisItem] = []
-    for index, finding in enumerate(report.findings, start=1):
+    # doc_symbol_ref drift is derived from export changes (it duplicates them) and
+    # gives the model nothing to edit, so it stays in the drift report only.
+    code_findings = [f for f in report.findings if f.surface != "doc_symbol_ref"]
+    for index, finding in enumerate(code_findings, start=1):
         doc = by_key.get((finding.surface, finding.symbol))
         items.append(
             AnalysisItem(

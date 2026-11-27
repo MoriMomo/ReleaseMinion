@@ -41,3 +41,12 @@ def test_model_outputs_require_their_lists():
         AnalysisResult.model_validate({"items": [{"id": "F01"}]})
     with pytest.raises(ValidationError):
         VerifierReport.model_validate({"verdicts": []})
+
+
+def test_build_items_skips_doc_symbol_ref_findings():
+    from releaseminion.delta import DriftReport, Finding
+
+    report = DriftReport(base_ref="b", head_ref="h", findings=[
+        Finding(surface="public_export", change="removed", symbol="x", severity=3),
+        Finding(surface="doc_symbol_ref", change="removed", symbol="x", severity=1)])
+    assert [(i.finding_id, i.surface) for i in build_items(report, [])] == [("F01", "public_export")]

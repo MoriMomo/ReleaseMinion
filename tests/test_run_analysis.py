@@ -180,3 +180,23 @@ def test_runs_pass_explicit_timeout(fakes):
     agent_module.run_analysis(ITEMS, [], agent_id="a", session_id="s", verify=False,
                               max_model_requests=8)
     assert _FakeAgent.run_kwargs[0]["timeout_seconds"] == agent_module.RUN_TIMEOUT_SECONDS
+
+
+def test_each_batch_and_repair_gets_a_fresh_session(fakes, monkeypatch):
+    """Live F-008: a 2nd user turn in an active session needs a task_update the
+    model omits -> canned clarify. Every run must start a new session."""
+    calls = {"n": 0}
+    orig = _FakeAgent.run
+
+    def _first_fails(self, prompt, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise openminion.AgentOutputValidationError("prose", raw_text="| table |")
+        return orig(self, prompt, **kwargs)
+
+    monkeypatch.setattr(_FakeAgent, "run", _first_fails)
+    agent_module.run_analysis(_items(5), [], agent_id="a", session_id="s", verify=False,
+                              max_model_requests=8)
+    sessions = [c["session_id"] for c in _FakeAgent.created]
+    assert len(sessions) == 3 and len(set(sessions)) == 3
+    assert all(s.startswith("s-") for s in sessions)

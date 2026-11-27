@@ -274,16 +274,21 @@ def run_analysis(
 
     combined = AnalysisResult(assessments=[], edits=[], changelog=[])
     verdicts = VerifierReport(findings=[], edits=[]) if verify else None
-    with openminion.Agent(
-        agent_id=agent_id,
-        name="analyst",
-        instructions=_ANALYST_INSTRUCTIONS,
-        output_type=AnalysisResult,
-        session_id=session_id,
-    ) as analyst:
-        for index, batch in enumerate(batches, start=1):
-            current_batch[0] = f"{index}/{len(batches)}"
-            payload = _dump(batch, lean=False)
+    def _analyst(session: str):
+        # A fresh session per run: a 2nd user turn in an active OpenMinion session
+        # needs a task_update the model omits -> canned clarify (F-008).
+        return openminion.Agent(
+            agent_id=agent_id,
+            name="analyst",
+            instructions=_ANALYST_INSTRUCTIONS,
+            output_type=AnalysisResult,
+            session_id=session,
+        )
+
+    for index, batch in enumerate(batches, start=1):
+        current_batch[0] = f"{index}/{len(batches)}"
+        payload = _dump(batch, lean=False)
+        with _analyst(f"{session_id}-b{index}") as analyst:
             try:
                 result = _typed(
                     "analyst", analyst, "Analyze these drift items:\n" + payload + _JSON_ONLY,
@@ -292,16 +297,17 @@ def run_analysis(
             except openminion.AgentOutputValidationError as exc:
                 prose = (exc.raw_text or "")[:12000]
                 telemetry.setdefault("analyst_prose_replies", []).append(prose[:500])
-                result = _typed(
-                    "analyst_json_repair",
-                    analyst,
-                    "Drift items:\n" + payload
-                    + "\n\nYour analysis of these items (not in the required format):\n"
-                    + prose
-                    + "\n\nRestate exactly that analysis as the required JSON object."
-                    + _JSON_ONLY,
-                    salvage_analysis,
-                )
+                with _analyst(f"{session_id}-b{index}-repair") as repairer:
+                    result = _typed(
+                        "analyst_json_repair",
+                        repairer,
+                        "Drift items:\n" + payload
+                        + "\n\nYour analysis of these items (not in the required format):\n"
+                        + prose
+                        + "\n\nRestate exactly that analysis as the required JSON object."
+                        + _JSON_ONLY,
+                        salvage_analysis,
+                    )
             offset = len(combined.edits)
             for n, edit in enumerate(result.edits, start=offset + 1):
                 edit.edit_id = f"E{n:02d}"
@@ -320,9 +326,9 @@ def run_analysis(
                     "Findings:\n" + findings + "\n\nAnalyst edits:\n" + edits_json + _JSON_ONLY
                 )
 
-            def _verifier(with_tools: bool):
+            def _verifier(with_tools: bool, parent=analyst):
                 return openminion.subagent(
-                    analyst,
+                    parent,
                     name="verifier",
                     instructions=_VERIFIER_INSTRUCTIONS
                     + ("" if with_tools else " Use only the evidence in each finding."),
