@@ -263,6 +263,7 @@ def run_analysis(
             if fixed is None:
                 raise
             telemetry["runs"][-1]["salvaged"] = True
+            telemetry["runs"][-1]["raw"] = (exc.raw_text or "")[:8000]
             return fixed
 
     def _dump(batch, *, lean: bool) -> str:

@@ -172,6 +172,7 @@ def test_natural_json_shape_is_salvaged_without_repair_run(fakes, monkeypatch):
     assert analysis.assessments[0].severity == "high"
     assert [r["name"] for r in telemetry["runs"]] == ["analyst"]
     assert telemetry["runs"][0]["salvaged"] is True
+    assert telemetry["runs"][0]["raw"] == raw
 
 
 def test_runs_pass_explicit_timeout(fakes):
