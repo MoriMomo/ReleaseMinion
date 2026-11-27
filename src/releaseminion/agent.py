@@ -220,6 +220,7 @@ def run_analysis(
     import json
     import time
 
+    from .salvage import salvage_analysis, salvage_verifier
     from .schemas import AnalysisResult, VerifierReport
 
     batches = [items[i : i + batch_size] for i in range(0, len(items), batch_size)]
@@ -250,6 +251,17 @@ def run_analysis(
             entry["elapsed_ms"] = round((time.perf_counter() - start) * 1000, 1)
             telemetry["runs"].append(entry)
 
+    def _typed(name, agent, prompt, salvage):
+        """Run; if the reply misses the schema, try deterministic salvage first."""
+        try:
+            return _timed(name, agent, prompt).output
+        except openminion.AgentOutputValidationError as exc:
+            fixed = salvage(exc.raw_text)
+            if fixed is None:
+                raise
+            telemetry["runs"][-1]["salvaged"] = True
+            return fixed
+
     def _dump(batch, *, lean: bool) -> str:
         exclude = {"evidence"} if lean else None
         return json.dumps(
@@ -269,13 +281,14 @@ def run_analysis(
             current_batch[0] = f"{index}/{len(batches)}"
             payload = _dump(batch, lean=False)
             try:
-                reply = _timed(
-                    "analyst", analyst, "Analyze these drift items:\n" + payload + _JSON_ONLY
+                result = _typed(
+                    "analyst", analyst, "Analyze these drift items:\n" + payload + _JSON_ONLY,
+                    salvage_analysis,
                 )
             except openminion.AgentOutputValidationError as exc:
                 prose = (exc.raw_text or "")[:12000]
                 telemetry.setdefault("analyst_prose_replies", []).append(prose[:500])
-                reply = _timed(
+                result = _typed(
                     "analyst_json_repair",
                     analyst,
                     "Drift items:\n" + payload
@@ -283,8 +296,8 @@ def run_analysis(
                     + prose
                     + "\n\nRestate exactly that analysis as the required JSON object."
                     + _JSON_ONLY,
+                    salvage_analysis,
                 )
-            result = reply.output
             offset = len(combined.edits)
             for n, edit in enumerate(result.edits, start=offset + 1):
                 edit.edit_id = f"E{n:02d}"
@@ -315,17 +328,18 @@ def run_analysis(
                 )
 
             try:
-                report = _timed(
-                    "verifier", _verifier(True), _prompt(_dump(batch, lean=True))
-                ).output
+                report = _typed(
+                    "verifier", _verifier(True), _prompt(_dump(batch, lean=True)),
+                    salvage_verifier,
+                )
                 mode = "tools"
             except openminion.AgentOutputValidationError as exc:
                 telemetry.setdefault("verifier_tools_errors", []).append(
                     (exc.raw_text or "")[:300]
                 )
-                report = _timed(
-                    "verifier_fallback", _verifier(False), _prompt(payload)
-                ).output
+                report = _typed(
+                    "verifier_fallback", _verifier(False), _prompt(payload), salvage_verifier
+                )
                 mode = "no_tools_fallback"
             previous = telemetry["verifier_mode"]
             telemetry["verifier_mode"] = mode if previous in (None, mode) else "mixed"

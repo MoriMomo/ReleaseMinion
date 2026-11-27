@@ -155,3 +155,18 @@ def test_budget_scales_with_batches(fakes):
     with pytest.raises(agent_module.ModelRequestBudgetError, match="12"):
         agent_module.run_analysis(
             _items(9), [], agent_id="a", session_id="s", verify=True, max_model_requests=11)
+
+
+def test_natural_json_shape_is_salvaged_without_repair_run(fakes, monkeypatch):
+    raw = ('releaseminion: {"items":[{"finding_id":"F01","user_facing":true,'
+           '"severity":"high","note":"n","edits":[]}]}')
+
+    def _natural(self, prompt):
+        raise openminion.AgentOutputValidationError("shape", raw_text=raw)
+
+    monkeypatch.setattr(_FakeAgent, "run", _natural)
+    analysis, _, telemetry = agent_module.run_analysis(
+        ITEMS, [], agent_id="a", session_id="s", verify=False, max_model_requests=8)
+    assert analysis.assessments[0].severity == "high"
+    assert [r["name"] for r in telemetry["runs"]] == ["analyst"]
+    assert telemetry["runs"][0]["salvaged"] is True
