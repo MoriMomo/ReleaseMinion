@@ -263,3 +263,9 @@ Target checkout: `openminion-dev` (`dev @ 4bdc03a5a`, `openminion 0.1.24`, Windo
 - **Root cause:** `modules/brain/loop/orchestration.py:577`, `budget_max_tokens = min(2000, state.budgets_remaining.tokens)`. This can't be configured from `Agent` or `agents.json`. DeepSeek's reasoning tokens count against it.
 - **Workaround:** ReleaseMinion analyzes and verifies in batches of 4 items.
 - **Candidate for Upstream Issue?** Yes. Structured-output agents need a configurable output budget, and truncation should surface as a typed error rather than a canned "internal decision error".
+
+### [F-015] Internal brain `respond` tool-call envelope leaks into the final answer text
+- **Building Block:** Agent execution / typed outputs
+- **Observed:** a run's final text (`AgentOutputValidationError.raw_text`) was `releaseminion: {"tool_calls":[{"name":"respond","arguments":{"answer":"<the real JSON as a string>","freshness":{...},"task_update":{"operation":"start",...}}}]}`. The user-facing answer is double-encoded inside the brain's own decision protocol, and the outer object was not even valid JSON.
+- **Workaround in ReleaseMinion:** `salvage.py` unwraps the envelope, or the bare `arguments` object, and maps the alias keys (`doc_edits`, `path`).
+- **Candidate for Upstream Issue?** Yes. The brain should never deliver its own tool-call envelope as the answer.

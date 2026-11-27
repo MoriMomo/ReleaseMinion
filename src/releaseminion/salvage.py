@@ -38,6 +38,32 @@ def _first_json_object(raw: str) -> dict[str, Any] | None:
     return None
 
 
+def _unwrap(data: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Unwrap OpenMinion's leaked brain envelope (F-015):
+    ``{"tool_calls":[{"name":"respond","arguments":{"answer":"<json>"}}]}``."""
+    for _ in range(3):
+        if not isinstance(data, dict):
+            return data
+        answer = None
+        if "tool_calls" in data:
+            for call in data.get("tool_calls") or []:
+                arguments = (call or {}).get("arguments") or {}
+                if isinstance(arguments, dict) and "answer" in arguments:
+                    answer = arguments["answer"]
+                    break
+        elif "answer" in data and not ({"assessments", "items", "findings"} & data.keys()):
+            answer = data["answer"]  # bare 'arguments' object (outer envelope unparseable)
+        else:
+            return data
+        if isinstance(answer, str):
+            data = _first_json_object(answer)
+        elif isinstance(answer, dict):
+            data = answer
+        else:
+            return None
+    return data
+
+
 def _pick(source: dict, keys: tuple[str, ...], default: Any = None) -> Any:
     for key in keys:
         if key in source:
@@ -64,8 +90,12 @@ def _changelog(value: Any, finding_id: str) -> list[dict]:
     return out
 
 
+_EDIT_LISTS = ("edits", "doc_edits", "docEdits", "proposed_edits")
+_CHANGELOG_KEYS = ("changelog", "changelog_entry", "changelog_entries")
+
+
 def salvage_analysis(raw: str) -> AnalysisResult | None:
-    data = _first_json_object(raw or "")
+    data = _unwrap(_first_json_object(raw or ""))
     if data is None:
         return None
     try:
@@ -78,12 +108,12 @@ def salvage_analysis(raw: str) -> AnalysisResult | None:
             assessments.append(
                 {key: item.get(key) for key in ("finding_id", "user_facing", "severity", "note")}
             )
-            for raw_edit in item.get("edits") or []:
+            for raw_edit in _pick(item, _EDIT_LISTS) or []:
                 edits.append(_edit(raw_edit, finding_id, len(edits) + 1))
-            changelog += _changelog(item.get("changelog"), finding_id)
-        for raw_edit in data.get("edits") or []:
+            changelog += _changelog(_pick(item, _CHANGELOG_KEYS), finding_id)
+        for raw_edit in _pick(data, _EDIT_LISTS) or []:
             edits.append(_edit(raw_edit, raw_edit.get("finding_id", ""), len(edits) + 1))
-        for entry in data.get("changelog") or []:
+        for entry in _pick(data, _CHANGELOG_KEYS) or []:
             changelog += _changelog(entry, entry.get("finding_id", "") if isinstance(entry, dict) else "")
         return AnalysisResult.model_validate(
             {"assessments": assessments, "edits": edits, "changelog": changelog}
@@ -93,7 +123,7 @@ def salvage_analysis(raw: str) -> AnalysisResult | None:
 
 
 def salvage_verifier(raw: str) -> VerifierReport | None:
-    data = _first_json_object(raw or "")
+    data = _unwrap(_first_json_object(raw or ""))
     if data is None:
         return None
     findings = data.get("findings", data.get("items"))

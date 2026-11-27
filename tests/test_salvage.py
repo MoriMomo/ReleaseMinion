@@ -47,3 +47,31 @@ def test_salvage_hybrid_assessments_with_nested_edits():
     assert [e.target_file for e in result.edits] == ["docs/a.md"]
     assert result.edits[0].finding_id == "F03"
     assert [c.text for c in result.changelog] == ["Added."]
+
+
+def test_salvage_unwraps_leaked_respond_envelope_and_doc_edits_alias():
+    """Live shape #3 (F-015): brain 'respond' tool-call envelope leaked as text."""
+    import json as _json
+
+    inner = {"items": [{"finding_id": "F01", "user_facing": True, "severity": "high",
+                        "note": "n", "doc_edits": [{"path": "README.md", "line": 6,
+                                                    "old_text": "from acme_sdk import connect_legacy",
+                                                    "new_text": "from acme_sdk import connect"}]}]}
+    raw = "releaseminion: " + _json.dumps({"tool_calls": [{"name": "respond", "arguments": {
+        "answer": _json.dumps(inner), "task_update": {"operation": "start"}}}]})
+    result = salvage_analysis(raw)
+    (edit,) = result.edits
+    assert (edit.target_file, edit.finding_id, edit.rationale) == ("README.md", "F01", "")
+    assert result.assessments[0].severity == "high"
+
+
+def test_salvage_unwraps_bare_answer_object():
+    """When the outer envelope is not valid JSON, the first parseable object is
+    the 'arguments' dict: {"answer": "<json>", "task_update": {...}}."""
+    import json as _json
+
+    inner = {"assessments": [{"finding_id": "F01", "user_facing": True,
+                              "severity": "low", "note": "n"}]}
+    raw = 'x: {"tool_calls":[{"name":"respond","arguments":' + _json.dumps(
+        {"answer": _json.dumps(inner), "task_update": {}}) + "]  <- broken outer"
+    assert salvage_analysis(raw).assessments[0].finding_id == "F01"
