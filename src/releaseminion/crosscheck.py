@@ -75,12 +75,24 @@ def _mention_tokens(surface: str, line: str) -> set[str]:
     return set()
 
 
+_IDENT = re.compile(r"(?<![A-Za-z0-9_])([A-Za-z_][A-Za-z0-9_]*)(?![A-Za-z0-9_])")
+
+
 def _index(docs: dict[str, str], surface: str) -> list[tuple[str, int, str, set[str]]]:
-    return [
-        (path, number, line, _mention_tokens(surface, line))
-        for path in sorted(docs)
-        for number, line in enumerate(docs[path].splitlines(), start=1)
-    ]
+    """Per-line mention tokens. Inside fenced code blocks every identifier counts
+    for ``public_export`` (``from pkg import X`` examples are where stale docs hide)."""
+    index = []
+    for path in sorted(docs):
+        in_fence = False
+        for number, line in enumerate(docs[path].splitlines(), start=1):
+            if line.lstrip().startswith(("```", "~~~")):
+                in_fence = not in_fence
+                continue
+            tokens = _mention_tokens(surface, line)
+            if in_fence and surface == "public_export":
+                tokens |= set(_IDENT.findall(line))
+            index.append((path, number, line, tokens))
+    return index
 
 
 def _hits_from_index(index, symbol: str) -> list[DocHit]:

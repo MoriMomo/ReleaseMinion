@@ -99,3 +99,9 @@ def test_existing_drift_unchanged(tiny_repo):
     before = report.model_dump_json()
     cross_check(report, head, docs)
     assert report.model_dump_json() == before
+
+
+def test_export_in_fenced_code_block_is_a_mention():
+    docs = {"docs/a.md": "# Use\n\n```python\nfrom pkg import old_fn, keep\nold_fn\n```\n\nold_fn in prose\n"}
+    hits = find_mentions(docs, "public_export", "old_fn")
+    assert [h.line for h in hits] == [4, 5]
