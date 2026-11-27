@@ -227,7 +227,7 @@ def analyze(
     max_findings: int = typer.Option(10, "--max-findings", min=1, max=50),
     max_model_requests: int = typer.Option(
         8, "--max-model-requests", min=1, max=30,
-        help="Cap on agent runs (analyst=1; --verify adds up to 2: verifier + fallback). Model calls inside a run are measured, not capped.",
+        help="Cap on agent runs, worst case: analyst + 1 JSON repair = 2; --verify adds verifier + fallback = 4. Model calls inside a run are measured, not capped.",
     ),
     agent_id: str = typer.Option("releaseminion", "--agent"),
     verify: bool = typer.Option(False, "--verify", help="Run the verifier subagent."),

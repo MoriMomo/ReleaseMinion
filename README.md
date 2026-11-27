@@ -173,7 +173,7 @@ How each edit is filtered before it reaches you:
 Options:
 - `--verify` — Run the verifier subagent.
 - `--max-findings 10` — Cap findings (`1–50`).
-- `--max-model-requests 8` — Cap **agent runs**: the analyst is 1, and `--verify` adds up to 2 (the verifier plus a possible fallback). It's checked before any model call. Model calls *inside* a run (the SDK also makes helper calls) are measured in `telemetry.json`, not capped. Tool calls per run are capped by `security.tool_policy.max_calls_per_run` in your OpenMinion `agents.json`; ReleaseMinion's runtime sets 24.
+- `--max-model-requests 8` — Cap **agent runs**, worst case: the analyst plus one JSON repair is 2, and `--verify` adds the verifier plus a possible tool-free fallback, for 4. It's checked before any model call. Model calls *inside* a run (the SDK also makes helper calls) are measured in `telemetry.json`, not capped. Tool calls per run are capped by `security.tool_policy.max_calls_per_run` in your OpenMinion `agents.json`; ReleaseMinion's runtime sets 24.
 - `--json` — Print the merged result as JSON.
 
 Exit codes: `0` ok · `1` git, provider or budget error · `2` the model output did not match the schema.

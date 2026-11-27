@@ -97,3 +97,30 @@ def test_verifier_tools_prompt_omits_evidence(fakes, monkeypatch):
     assert "EVIDENCE" not in prompts[0]
     assert "EVIDENCE" in prompts[1]
     assert "text" in telemetry["runs"][0]
+
+
+def test_analyst_prose_reply_gets_one_json_repair(fakes, monkeypatch):
+    prompts = []
+    orig = _FakeAgent.run
+
+    def _prose_then_json(self, prompt):
+        prompts.append(prompt)
+        if len(prompts) == 1:
+            raise openminion.AgentOutputValidationError("prose", raw_text="| ID | table |")
+        return orig(self, prompt)
+
+    monkeypatch.setattr(_FakeAgent, "run", _prose_then_json)
+    analysis, _, telemetry = agent_module.run_analysis(
+        ITEMS, [], agent_id="a", session_id="s", verify=False, max_model_requests=8)
+    assert len(analysis.edits) == 2
+    assert [r["name"] for r in telemetry["runs"]] == ["analyst", "analyst_json_repair"]
+    assert "ONLY the JSON object" in prompts[0] and "ONLY the JSON object" in prompts[1]
+
+
+def test_budget_counts_repair_runs(fakes):
+    with pytest.raises(agent_module.ModelRequestBudgetError):
+        agent_module.run_analysis(
+            ITEMS, [], agent_id="a", session_id="s", verify=False, max_model_requests=1)
+    with pytest.raises(agent_module.ModelRequestBudgetError):
+        agent_module.run_analysis(
+            ITEMS, [], agent_id="a", session_id="s", verify=True, max_model_requests=3)

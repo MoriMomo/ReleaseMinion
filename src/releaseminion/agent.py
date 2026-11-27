@@ -183,6 +183,12 @@ _VERIFIER_INSTRUCTIONS = (
 )
 
 
+_JSON_ONLY = (
+    "\n\nReply with ONLY the JSON object described in your instructions: "
+    "no prose, no Markdown table, no code fence."
+)
+
+
 def _renumber_edits(analysis):
     """Guarantee unique, stable edit ids before the verifier sees them."""
     for index, edit in enumerate(analysis.edits, start=1):
@@ -207,15 +213,16 @@ def run_analysis(
     read-only tools; if it hits that same rejection it is re-run once without
     tools and ``telemetry["verifier_mode"]`` records the fallback.
 
-    Budget (agent runs, worst case): analyst 1, +2 with ``verify`` (verifier and
-    its possible fallback). Checked before any model call.
+    Budget (agent runs, worst case): analyst 1 + one JSON repair; ``verify`` adds
+    the verifier + its possible tool-free fallback. Checked before any model call.
     """
     import json
     import time
 
     from .schemas import AnalysisResult, VerifierReport
 
-    planned = 3 if verify else 1
+    # Worst case: analyst + one JSON repair; verifier + tool-free fallback.
+    planned = 4 if verify else 2
     if planned > max_model_requests:
         raise ModelRequestBudgetError(
             f"run may need {planned} agent run(s) but max_model_requests={max_model_requests}"
@@ -254,16 +261,30 @@ def run_analysis(
         output_type=AnalysisResult,
         session_id=session_id,
     ) as analyst:
-        analysis = _renumber_edits(
-            _timed("analyst", analyst, "Analyze these drift items:\n" + payload).output
-        )
+        try:
+            reply = _timed(
+                "analyst", analyst, "Analyze these drift items:\n" + payload + _JSON_ONLY
+            )
+        except openminion.AgentOutputValidationError as exc:
+            # Live DeepSeek sometimes answers in a Markdown table despite output_type;
+            # ask once, in the same session, to restate that answer as the JSON shape.
+            telemetry["analyst_prose_reply"] = (exc.raw_text or "")[:500]
+            reply = _timed(
+                "analyst_json_repair",
+                analyst,
+                "Your previous reply was not JSON. Restate that same analysis now."
+                + _JSON_ONLY,
+            )
+        analysis = _renumber_edits(reply.output)
         if verify:
             edits_json = json.dumps(
                 [e.model_dump() for e in analysis.edits], separators=(",", ":")
             )
 
             def _prompt(findings: str) -> str:
-                return "Findings:\n" + findings + "\n\nAnalyst edits:\n" + edits_json
+                return (
+                    "Findings:\n" + findings + "\n\nAnalyst edits:\n" + edits_json + _JSON_ONLY
+                )
 
             def _verifier(with_tools: bool):
                 return openminion.subagent(
