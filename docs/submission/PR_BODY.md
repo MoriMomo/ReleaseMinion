@@ -36,7 +36,7 @@ Issues: <links once filed>.
 ```powershell
 cd apps/releaseminion
 python -m venv .venv; .\.venv\Scripts\python -m pip install -e ".[dev]"
-.\.venv\Scripts\python -m pytest -q                       # 76 offline tests
+.\.venv\Scripts\python -m pytest -q                       # 81 offline tests
 .\.venv\Scripts\python -m releaseminion.demo_repo demo-repo
 .\run.bat analyze v1.0.0 v1.1.0 --repo demo-repo --package-root src/acme_sdk --verify
 .\run.bat apply --run-id <run_id> --repo demo-repo

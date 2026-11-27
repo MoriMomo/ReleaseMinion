@@ -219,7 +219,7 @@ Recorded runs (scrubbed):
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-76 offline tests. They need no API key and build a tiny two-tag git repo on the fly.
+81 offline tests. They need no API key and build a tiny two-tag git repo on the fly.
 
 ---
 

@@ -6,7 +6,7 @@ Evidence sources:
 - `examples/sample-run-openminion/`: a real OpenMinion `v0.1.24..dev` run. Its `telemetry.json` has per-run timings, SDK stats and reply text.
 - `examples/sample-run-demo-repo/`: an analyze plus apply run on the generated demo repo, with `applied.diff` and `apply-ledger.json`.
 - `FINDINGS_LOG.md`: F-001 to F-015.
-- `tests/`: 76 offline tests.
+- `tests/`: 81 offline tests.
 
 | # | Building block | How ReleaseMinion uses it | Worked | Did not work / rough edge | Evidence |
 |---|---|---|---|---|---|
