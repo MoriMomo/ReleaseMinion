@@ -1,0 +1,19 @@
+.venv/
+.env
+.env.*
+!.env.example
+.openminion*/
+.agents/
+.agent/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+reports/
+
+# Local graphify knowledge-graph output
+graphify-out/
