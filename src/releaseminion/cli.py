@@ -269,7 +269,11 @@ def analyze(
     )
 
     if items:
-        from openminion import AgentOutputValidationError, ProviderError
+        from openminion import (
+            AgentOutputValidationError,
+            ProviderError,
+            TurnTimeoutError,
+        )
 
         tools = make_read_tools(repo, base, head, package_root, docs_root)
         try:
@@ -279,6 +283,9 @@ def analyze(
             )
         except _agent.ModelRequestBudgetError as exc:
             _console.print(f"[red]budget exceeded:[/red] {exc}")
+            raise typer.Exit(code=1) from exc
+        except TurnTimeoutError as exc:
+            _console.print(f"[red]agent run timed out:[/red] {exc}")
             raise typer.Exit(code=1) from exc
         except AgentOutputValidationError as exc:
             failed = out / run_id

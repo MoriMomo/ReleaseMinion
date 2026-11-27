@@ -16,6 +16,7 @@ class _Result:
 
 class _FakeAgent:
     created: ClassVar[list] = []
+    run_kwargs: ClassVar[list] = []
 
     def __init__(self, **kwargs):
         self.kwargs = kwargs
@@ -27,7 +28,8 @@ class _FakeAgent:
     def __exit__(self, *exc):
         return False
 
-    def run(self, prompt):
+    def run(self, prompt, **kwargs):
+        _FakeAgent.run_kwargs.append(kwargs)
         edit = DocEdit(edit_id="X", finding_id="F01", target_file="docs/a.md",
                        old_text="a", new_text="b", rationale="r")
         return _Result(AnalysisResult(assessments=[], edits=[edit, edit.model_copy()], changelog=[]))
@@ -37,7 +39,7 @@ class _Verifier:
     def __init__(self, fail):
         self.fail = fail
 
-    def run(self, prompt):
+    def run(self, prompt, **kwargs):
         if self.fail:
             raise openminion.AgentOutputValidationError("canned clarify", raw_text="I could not")
         return _Result(VerifierReport(findings=[], edits=[]))
@@ -86,9 +88,9 @@ def test_verifier_tools_prompt_omits_evidence(fakes, monkeypatch):
     prompts = []
     orig = _Verifier.run
 
-    def _spy(self, prompt):
+    def _spy(self, prompt, **kwargs):
         prompts.append(prompt)
-        return orig(self, prompt)
+        return orig(self, prompt, **kwargs)
 
     monkeypatch.setattr(_Verifier, "run", _spy)
     item = ITEMS[0].model_copy(update={"evidence": ["source@base def x(): EVIDENCE"]})
@@ -103,11 +105,11 @@ def test_analyst_prose_reply_gets_one_json_repair(fakes, monkeypatch):
     prompts = []
     orig = _FakeAgent.run
 
-    def _prose_then_json(self, prompt):
+    def _prose_then_json(self, prompt, **kwargs):
         prompts.append(prompt)
         if len(prompts) == 1:
             raise openminion.AgentOutputValidationError("prose", raw_text="| ID | table |")
-        return orig(self, prompt)
+        return orig(self, prompt, **kwargs)
 
     monkeypatch.setattr(_FakeAgent, "run", _prose_then_json)
     analysis, _, telemetry = agent_module.run_analysis(
@@ -138,9 +140,9 @@ def test_items_are_analyzed_in_batches_of_four(fakes, monkeypatch):
     prompts = []
     orig = _FakeAgent.run
 
-    def _spy(self, prompt):
+    def _spy(self, prompt, **kwargs):
         prompts.append(prompt)
-        return orig(self, prompt)
+        return orig(self, prompt, **kwargs)
 
     monkeypatch.setattr(_FakeAgent, "run", _spy)
     analysis, _, telemetry = agent_module.run_analysis(
@@ -161,7 +163,7 @@ def test_natural_json_shape_is_salvaged_without_repair_run(fakes, monkeypatch):
     raw = ('releaseminion: {"items":[{"finding_id":"F01","user_facing":true,'
            '"severity":"high","note":"n","edits":[]}]}')
 
-    def _natural(self, prompt):
+    def _natural(self, prompt, **kwargs):
         raise openminion.AgentOutputValidationError("shape", raw_text=raw)
 
     monkeypatch.setattr(_FakeAgent, "run", _natural)
@@ -170,3 +172,10 @@ def test_natural_json_shape_is_salvaged_without_repair_run(fakes, monkeypatch):
     assert analysis.assessments[0].severity == "high"
     assert [r["name"] for r in telemetry["runs"]] == ["analyst"]
     assert telemetry["runs"][0]["salvaged"] is True
+
+
+def test_runs_pass_explicit_timeout(fakes):
+    _FakeAgent.run_kwargs = []
+    agent_module.run_analysis(ITEMS, [], agent_id="a", session_id="s", verify=False,
+                              max_model_requests=8)
+    assert _FakeAgent.run_kwargs[0]["timeout_seconds"] == agent_module.RUN_TIMEOUT_SECONDS

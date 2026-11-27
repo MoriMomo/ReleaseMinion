@@ -190,6 +190,9 @@ _JSON_ONLY = (
 
 
 BATCH_SIZE = 4
+# OpenMinion's default turn timeout is 90 s; a reasoning model on a 4-item batch
+# can exceed it, so each agent run gets an explicit, bounded timeout.
+RUN_TIMEOUT_SECONDS = 300
 
 
 def run_analysis(
@@ -240,7 +243,7 @@ def run_analysis(
         start = time.perf_counter()
         entry: dict = {"name": name, "batch": current_batch[0]}
         try:
-            result = agent.run(prompt)
+            result = agent.run(prompt, timeout_seconds=RUN_TIMEOUT_SECONDS)
             entry["stats"] = dict(result.stats or {})
             entry["text"] = str(getattr(result, "text", "") or "")[:2000]
             return result

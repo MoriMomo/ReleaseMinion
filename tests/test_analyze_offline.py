@@ -28,3 +28,18 @@ def test_analyze_budget_exceeded(tiny_repo, tmp_path):
     ])
     assert result.exit_code == 1
     assert "budget exceeded" in result.output
+
+
+def test_analyze_turn_timeout_exits_cleanly(tiny_repo, tmp_path, monkeypatch):
+    import openminion
+
+    def _timeout(*args, **kwargs):
+        raise openminion.TurnTimeoutError("Turn execution timed out after 90.00 seconds.")
+
+    monkeypatch.setattr(agent_module, "run_analysis", _timeout)
+    result = runner.invoke(app, [
+        "analyze", "v1", "v2", "--repo", str(tiny_repo), "--package-root", "src/pkg",
+        "--out", str(tmp_path / "a"),
+    ])
+    assert result.exit_code == 1
+    assert "timed out" in result.output
