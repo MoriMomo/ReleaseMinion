@@ -2,7 +2,41 @@
 
 Local-first **Release Readiness and Docs-Drift Assistant** built on the [OpenMinion](https://github.com/openminion/openminion) 0.1 Python SDK for Cortensor Hackathon #5.
 
-Instead of feeding large raw git diffs to an LLM, ReleaseMinion runs deterministic static collectors against two git refs (public `__all__` exports, CLI subcommands/flags, and Markdown doc symbol references), computes an ordered, capped drift report, and passes only those structured facts to an OpenMinion `Agent` for a schema-validated readiness verdict (`go`, `caution`, or `no-go`) with an optional verifier `subagent()`.
+**Code changed, docs drifted, here is the fix, approve it.** ReleaseMinion compares two git refs of a Python SDK and finds where the docs are now wrong:
+- removed APIs or flags that the docs still mention, with file and line
+- new APIs or flags documented nowhere
+
+An OpenMinion agent drafts the fixes as structured edits. A verifier subagent can confirm, downgrade or reject each finding and each edit. Python turns the surviving edits into a unified diff, and nothing is written until you approve each exact diff.
+
+The model never sees raw git diffs, only bounded, structured facts.
+
+## Architecture
+
+```
+collect(base), collect(head)  ─►  compute_drift  ─►  cross_check (code vs head docs: file/line)
+                                                          │  + prefetched evidence (source, mentions, anchors)
+                                                          ▼
+                         Analyst Agent (output_type=AnalysisResult, tool-free)
+                         assessments + structured edits + changelog entries
+                                                          ▼
+                         Verifier subagent() (output_type=VerifierReport, READ_ONLY @tools,
+                         one tool-free fallback)  CONFIRMED / DOWNGRADED / REJECTED, ACCEPT / REJECT
+                                                          ▼
+                         Python merge + exactly-once validation + difflib  ─►  artifacts/<run_id>/
+                                                          ▼
+  apply --run-id  ─►  Applier Agent + @tool(dangerous=True) apply_doc_edit
+                      approval_callback shows the exact diff → you approve/deny → write → read-back
+```
+
+| Stage | Model? | Module |
+|---|---|---|
+| Collect public surface per ref (`__all__`, argparse subcommands/flags, doc refs) | no | `collectors.py` |
+| Drift between refs, severity-ordered and capped | no | `delta.py` |
+| Code-vs-docs cross-check (`stale_doc_ref`, `undocumented_surface`) | no | `crosscheck.py` |
+| Bounded evidence and read-only tools | no | `doc_tools.py` |
+| Analyst and verifier | **yes** | `agent.py` |
+| Merge, validate, diff | no | `merge.py`, `patcher.py` |
+| Approval-gated apply and read-back | **yes**, gated | `applier.py` |
 
 ---
 
@@ -113,6 +147,55 @@ Exit codes for `verdict`:
 - `1` — Git error or `ProviderError` (transport/auth/rate-limit failure).
 - `2` — `AgentOutputValidationError` (model output did not satisfy `ReadinessVerdict` schema).
 
+### 4. Find docs drift and draft fixes (`analyze`)
+
+```powershell
+.\run.bat analyze v0.1.24 dev --repo ..\openminion-dev --verify
+```
+
+This writes `artifacts\<run_id>\`:
+
+| File | What it holds |
+|---|---|
+| `DRIFT_REPORT.md` | Findings with their assessment, the verifier's verdict and the number of edits, plus what was dropped and why |
+| `CHANGELOG_DRAFT.md` | A changelog section drafted from the user-facing findings |
+| `patch.diff` | Unified diff of the accepted edits, built by Python `difflib` |
+| `items.json` / `analysis.json` / `verifier.json` / `merged.json` | Every stage's structured data |
+| `telemetry.json` | Each agent run's wall time, SDK stats (`llm_calls`, tokens, tool calls), reply text, and `verifier_mode` (`tools` or `no_tools_fallback`) |
+| `bundle.json` | Everything above; this is what `apply` reads |
+
+How each edit is filtered before it reaches you:
+- `old_text` must occur exactly once in the file at the head ref.
+- The target must be a file the deterministic cross-check named.
+- The path must stay inside the repo.
+- The verifier must not have rejected the edit or its finding.
+
+Options:
+- `--verify` — Run the verifier subagent.
+- `--max-findings 10` — Cap findings (`1–50`).
+- `--max-model-requests 8` — Cap **agent runs**: the analyst is 1, and `--verify` adds up to 2 (the verifier plus a possible fallback). It's checked before any model call. Model calls *inside* a run (the SDK also makes helper calls) are measured in `telemetry.json`, not capped. Tool calls per run are capped by `security.tool_policy.max_calls_per_run` in your OpenMinion `agents.json`; ReleaseMinion's runtime sets 24.
+- `--json` — Print the merged result as JSON.
+
+Exit codes: `0` ok · `1` git, provider or budget error · `2` the model output did not match the schema.
+
+### 5. Apply the fixes with approval (`apply`)
+
+`apply` writes into `--repo`, so check out the analyzed head commit (a scratch branch is easiest) and make sure the target files are clean:
+
+```powershell
+git -C ..\openminion-dev switch -c rm-demo <head_commit>
+.\run.bat apply --run-id <run_id> --repo ..\openminion-dev
+```
+
+Each edit's exact diff is shown, and you answer `y` or `n`. There's no auto-approve option.
+- The write goes through an `@tool(dangerous=True)` tool gated by OpenMinion's `approval_callback`.
+- The tool re-checks the edit against the file on disk, writes it, and reads it back.
+- The result table and `apply-ledger.json` record each edit as `applied`, `denied`, `stale: old_text not found`, `readback_failed` or `not attempted`, along with the `mode`:
+  - `agent`: the applier agent called the tool.
+  - `agent+direct_fallback`: the agent skipped some edits, so the same callback and tool were invoked directly (see FINDINGS F-008).
+
+The exit code is `0` only when every edit ended up `applied` or `denied`. Undo with `git -C ..\openminion-dev checkout -- .`.
+
 ---
 
 ## Running the OpenMinion Bug Probes (Offline)
@@ -133,7 +216,15 @@ cd ..
 - `src/releaseminion/config.py` — `CollectorScopeConfig` and `ReleaseMinionConfig` guardrails (`collect_raw_git_diffs=False`, `max_findings`, `max_model_requests` — enforced in `agent.py` as a cap on agent runs, since the SDK `Agent` has no per-run request limit).
 - `src/releaseminion/collectors.py` — Two-pass `git cat-file --batch` + static `ast` collectors (`RefFacts`).
 - `src/releaseminion/delta.py` — Severity-ordered drift diffing (`compute_drift`, `DriftReport`).
-- `src/releaseminion/agent.py` — OpenMinion `Agent` (`output_type=ReadinessVerdict`) and bounded `subagent()` verifier.
-- `src/releaseminion/cli.py` — Typer CLI (`collect`, `drift`, `verdict`).
+- `src/releaseminion/crosscheck.py` — Code-vs-docs cross-check (`stale_doc_ref`, `undocumented_surface`) with file/line hits.
+- `src/releaseminion/schemas.py` — Typed contracts (`AnalysisItem`, `AnalysisResult`, `VerifierReport`, `DocEdit`).
+- `src/releaseminion/doc_tools.py` — Bounded evidence prefetch and `READ_ONLY` `@tool`s over git refs.
+- `src/releaseminion/agent.py` — `verdict` agent; `run_analysis` analyst `Agent` + verifier `subagent()`.
+- `src/releaseminion/merge.py` / `patcher.py` — Verifier merge rules; exactly-once edit validation and `difflib` diff.
+- `src/releaseminion/applier.py` — `@tool(dangerous=True)` + `approval_callback` apply with disk read-back.
+- `src/releaseminion/artifacts.py` / `scrub.py` — Run folders; scrubbing runs before publishing.
+- `src/releaseminion/cli.py` — Typer CLI (`collect`, `drift`, `verdict`, `analyze`, `apply`).
+- `tests/` — Offline pytest suite (no API key; builds a tiny two-tag git repo).
+- `bug_reports/` — Upstream issue drafts for findings F-001…F-008.
 - `scripts/bug_probes/` — Offline OpenMinion `0.1.24-dev` repro scripts.
 - `FINDINGS_LOG.md` — Timestamped engineering log of SDK behavior, DeepSeek tests, and bug findings.
