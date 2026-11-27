@@ -31,3 +31,13 @@ def test_build_items_attaches_hits(tiny_repo):
 def test_verdict_literal_rejects_unknown():
     with pytest.raises(ValidationError):
         FindingVerdict(finding_id="F01", verdict="MAYBE", reason="x")
+
+
+def test_model_outputs_require_their_lists():
+    """Regression: a reply with the wrong keys must fail, not parse as empty."""
+    from releaseminion.schemas import AnalysisResult, VerifierReport
+
+    with pytest.raises(ValidationError):
+        AnalysisResult.model_validate({"items": [{"id": "F01"}]})
+    with pytest.raises(ValidationError):
+        VerifierReport.model_validate({"verdicts": []})

@@ -15,7 +15,7 @@ def test_run_roundtrip(tmp_path):
     bundle = RunBundle(
         run_id="20261127T000000Z-abcd", repo="r", base_ref="v1", head_ref="v2",
         head_commit="abc123", drift=DriftReport(base_ref="v1", head_ref="v2"),
-        items=[], analysis=AnalysisResult(), verifier=None,
+        items=[], analysis=AnalysisResult(assessments=[], edits=[], changelog=[]), verifier=None,
         merged=MergedResult(), patch="", telemetry={"runs": []},
     )
     run_dir = tmp_path / bundle.run_id

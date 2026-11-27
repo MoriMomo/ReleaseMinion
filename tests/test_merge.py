@@ -45,7 +45,7 @@ def _ids(edits):
 
 
 def test_rejected_finding_drops_edits():
-    v = VerifierReport(findings=[FindingVerdict(finding_id="F01", verdict="REJECTED", reason="internal")])
+    v = VerifierReport(edits=[], findings=[FindingVerdict(finding_id="F01", verdict="REJECTED", reason="internal")])
     m = merge(_items(), _analysis([_edit("E1", "F01")]), v)
     assert _ids(m.accepted_edits) == []
     assert "E1" in m.dropped and "F01" in m.dropped
@@ -64,13 +64,13 @@ def test_rejected_edit_keeps_finding():
 
 
 def test_downgrade_lowers_severity():
-    v = VerifierReport(findings=[FindingVerdict(finding_id="F01", verdict="DOWNGRADED", reason="minor")])
+    v = VerifierReport(edits=[], findings=[FindingVerdict(finding_id="F01", verdict="DOWNGRADED", reason="minor")])
     m = merge(_items(), _analysis([]), v)
     assert {a.finding_id: a.severity for a in m.assessments}["F01"] == "medium"
 
 
 def test_missing_verdict_is_unverified():
-    m = merge(_items(), _analysis([_edit("E1", "F01")]), VerifierReport())
+    m = merge(_items(), _analysis([_edit("E1", "F01")]), VerifierReport(findings=[], edits=[]))
     assert _ids(m.accepted_edits) == ["E1"]
     assert "E1" in m.unverified and "F01" in m.unverified
 

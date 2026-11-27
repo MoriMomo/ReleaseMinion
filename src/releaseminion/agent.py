@@ -164,8 +164,10 @@ _ANALYST_INSTRUCTIONS = (
     "(without the line-number prefix) and must occur exactly once, so prefer a "
     "whole line; ground every edit in the item's evidence (source, mentions, "
     "anchor lines) and never invent APIs. Add one changelog entry per "
-    "user-facing item. Use edit_id values E01, E02, ... Return only JSON matching "
-    "the schema."
+    "user-facing item. Use edit_id values E01, E02, ... Return ONLY a JSON object "
+    'of exactly this shape: {"assessments":[{"finding_id","user_facing","severity",'
+    '"note"}],"edits":[{"edit_id","finding_id","target_file","old_text","new_text",'
+    '"rationale"}],"changelog":[{"finding_id","text"}]} with one assessment per item.'
 )
 
 _VERIFIER_INSTRUCTIONS = (
@@ -175,8 +177,9 @@ _VERIFIER_INSTRUCTIONS = (
     "test-only or private surface, or already documented elsewhere - check with "
     "doc_search). Judge every edit: ACCEPT only if its new_text is accurate "
     "(verify against source_symbol) and actually fixes its finding; otherwise "
-    "REJECT. Give a one-sentence reason for each. Return only JSON matching the "
-    "schema."
+    "REJECT. Give a one-sentence reason for each. Return ONLY a JSON object of "
+    'exactly this shape: {"findings":[{"finding_id","verdict","reason"}],'
+    '"edits":[{"edit_id","verdict","reason"}]} covering every finding and edit.'
 )
 
 
@@ -221,6 +224,11 @@ def run_analysis(
     import openminion
 
     payload = json.dumps([i.model_dump(mode="json") for i in items], separators=(",", ":"))
+    # The tool-mode verifier fetches its own evidence; a lean prompt keeps it under
+    # the subagent's context budget (it overflowed live with evidence included).
+    lean = json.dumps(
+        [i.model_dump(mode="json", exclude={"evidence"}) for i in items], separators=(",", ":")
+    )
     telemetry: dict = {"runs": [], "verifier_mode": None}
 
     def _timed(name, agent, prompt):
@@ -229,6 +237,7 @@ def run_analysis(
         try:
             result = agent.run(prompt)
             entry["stats"] = dict(result.stats or {})
+            entry["text"] = str(getattr(result, "text", "") or "")[:2000]
             return result
         except Exception as exc:
             entry["error"] = type(exc).__name__
@@ -249,10 +258,12 @@ def run_analysis(
             _timed("analyst", analyst, "Analyze these drift items:\n" + payload).output
         )
         if verify:
-            prompt = (
-                "Findings:\n" + payload + "\n\nAnalyst edits:\n"
-                + json.dumps([e.model_dump() for e in analysis.edits], separators=(",", ":"))
+            edits_json = json.dumps(
+                [e.model_dump() for e in analysis.edits], separators=(",", ":")
             )
+
+            def _prompt(findings: str) -> str:
+                return "Findings:\n" + findings + "\n\nAnalyst edits:\n" + edits_json
 
             def _verifier(with_tools: bool):
                 return openminion.subagent(
@@ -266,12 +277,12 @@ def run_analysis(
                 )
 
             try:
-                verifier_report = _timed("verifier", _verifier(True), prompt).output
+                verifier_report = _timed("verifier", _verifier(True), _prompt(lean)).output
                 telemetry["verifier_mode"] = "tools"
             except openminion.AgentOutputValidationError as exc:
                 telemetry["verifier_tools_error"] = (exc.raw_text or "")[:300]
                 verifier_report = _timed(
-                    "verifier_fallback", _verifier(False), prompt
+                    "verifier_fallback", _verifier(False), _prompt(payload)
                 ).output
                 telemetry["verifier_mode"] = "no_tools_fallback"
     return analysis, verifier_report, telemetry

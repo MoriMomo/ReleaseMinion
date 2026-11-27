@@ -72,9 +72,11 @@ class FindingAssessment(BaseModel):
 
 
 class AnalysisResult(BaseModel):
-    assessments: list[FindingAssessment] = Field(default_factory=list)
-    edits: list[DocEdit] = Field(default_factory=list)
-    changelog: list[ChangelogEntry] = Field(default_factory=list)
+    # Required (no defaults): a reply with the wrong keys must fail validation
+    # instead of silently parsing as an empty analysis.
+    assessments: list[FindingAssessment]
+    edits: list[DocEdit]
+    changelog: list[ChangelogEntry]
 
 
 class FindingVerdict(BaseModel):
@@ -90,5 +92,5 @@ class EditVerdict(BaseModel):
 
 
 class VerifierReport(BaseModel):
-    findings: list[FindingVerdict] = Field(default_factory=list)
-    edits: list[EditVerdict] = Field(default_factory=list)
+    findings: list[FindingVerdict]
+    edits: list[EditVerdict]

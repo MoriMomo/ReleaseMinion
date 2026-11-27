@@ -30,7 +30,7 @@ class _FakeAgent:
     def run(self, prompt):
         edit = DocEdit(edit_id="X", finding_id="F01", target_file="docs/a.md",
                        old_text="a", new_text="b", rationale="r")
-        return _Result(AnalysisResult(edits=[edit, edit.model_copy()]))
+        return _Result(AnalysisResult(assessments=[], edits=[edit, edit.model_copy()], changelog=[]))
 
 
 class _Verifier:
@@ -40,7 +40,7 @@ class _Verifier:
     def run(self, prompt):
         if self.fail:
             raise openminion.AgentOutputValidationError("canned clarify", raw_text="I could not")
-        return _Result(VerifierReport())
+        return _Result(VerifierReport(findings=[], edits=[]))
 
 
 @pytest.fixture
@@ -70,7 +70,7 @@ def test_analyst_runs_without_tools_and_ids_renumbered(fakes):
 def test_verifier_falls_back_without_tools(fakes):
     _, verifier, telemetry = agent_module.run_analysis(
         ITEMS, ["tool"], agent_id="a", session_id="s", verify=True, max_model_requests=8)
-    assert verifier == VerifierReport()
+    assert verifier == VerifierReport(findings=[], edits=[])
     assert [bool(c.get("tools")) for c in fakes] == [True, False]
     assert telemetry["verifier_mode"] == "no_tools_fallback"
     assert [r["name"] for r in telemetry["runs"]] == ["analyst", "verifier", "verifier_fallback"]
@@ -80,3 +80,20 @@ def test_verify_budget_counts_fallback(fakes):
     with pytest.raises(agent_module.ModelRequestBudgetError):
         agent_module.run_analysis(
             ITEMS, ["tool"], agent_id="a", session_id="s", verify=True, max_model_requests=2)
+
+
+def test_verifier_tools_prompt_omits_evidence(fakes, monkeypatch):
+    prompts = []
+    orig = _Verifier.run
+
+    def _spy(self, prompt):
+        prompts.append(prompt)
+        return orig(self, prompt)
+
+    monkeypatch.setattr(_Verifier, "run", _spy)
+    item = ITEMS[0].model_copy(update={"evidence": ["source@base def x(): EVIDENCE"]})
+    _, _, telemetry = agent_module.run_analysis(
+        [item], ["tool"], agent_id="a", session_id="s", verify=True, max_model_requests=8)
+    assert "EVIDENCE" not in prompts[0]
+    assert "EVIDENCE" in prompts[1]
+    assert "text" in telemetry["runs"][0]
