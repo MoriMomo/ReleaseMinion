@@ -34,17 +34,21 @@ def _git(repo: str, *args: str) -> str:
     return proc.stdout
 
 
-def check_preconditions(repo: str, head_commit: str, files: list[str]) -> None:
-    """HEAD must be the analyzed commit and the touched files must be clean."""
+def check_preconditions(
+    repo: str, head_commit: str, files: list[str], *, strict: bool = True
+) -> set[str]:
+    """HEAD must be the analyzed commit. Strict: any dirty target aborts.
+    Non-strict: returns the dirty target files so their edits can be skipped."""
     actual = _git(repo, "rev-parse", "HEAD").strip()
     if actual != head_commit:
         raise ApplyError(
             f"repo HEAD is {actual[:12]} but the run analyzed {head_commit[:12]}; "
             "check out the analyzed commit first"
         )
-    dirty = _git(repo, "status", "--porcelain", "--", *files).strip()
-    if dirty:
-        raise ApplyError(f"target files have uncommitted changes:\n{dirty}")
+    dirty_files = {f for f in files if _git(repo, "status", "--porcelain", "--", f).strip()}
+    if dirty_files and strict:
+        raise ApplyError("target files have uncommitted changes:\n" + "\n".join(sorted(dirty_files)))
+    return dirty_files
 
 
 def _read(path: Path) -> str:
@@ -140,21 +144,34 @@ def run_apply(
     agent_id: str | None,
     confirm: Callable[[str], bool],
     max_model_requests: int,
+    strict: bool = True,
 ) -> tuple[dict[str, str], str]:
-    """Apply a run's accepted edits. Returns ``(ledger, mode)``."""
+    """Apply a run's accepted edits. Returns ``(ledger, mode)``.
+
+    ``strict=False`` (used by ``check``): edits whose target file has local
+    changes are skipped one by one instead of aborting the whole run.
+    """
     from .agent import ModelRequestBudgetError
 
     bundle = load_run(run_dir)
     edits = {e.edit_id: e for e in bundle.merged.accepted_edits}
     if not edits:
         return {}, "nothing_to_apply"
-    check_preconditions(repo, bundle.head_commit, sorted({e.target_file for e in edits.values()}))
+    dirty = check_preconditions(
+        repo, bundle.head_commit, sorted({e.target_file for e in edits.values()}), strict=strict
+    )
+    ledger: dict[str, str] = {
+        edit_id: "skipped: file has local changes"
+        for edit_id, edit in edits.items() if edit.target_file in dirty
+    }
+    edits = {edit_id: edit for edit_id, edit in edits.items() if edit_id not in ledger}
+    if not edits:
+        return ledger, "all_skipped"
     if max_model_requests < 1:
         raise ModelRequestBudgetError("apply needs 1 agent run")
 
     import openminion
 
-    ledger: dict[str, str] = {}
     apply_tool = make_apply_tool(repo, edits, ledger)
     callback = make_approval_callback(edits, repo, ledger, confirm)
     mode = "agent"
