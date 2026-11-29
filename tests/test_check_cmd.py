@@ -138,3 +138,59 @@ def test_check_not_a_repo_friendly(tmp_path, monkeypatch):
     result = runner.invoke(app, ["check"])
     assert result.exit_code == 1
     assert "Not inside a git repository" in result.output
+
+
+def test_check_mistyped_package_root_is_an_error(demo):
+    """Review Important 4: a typo must not report a false all-clear."""
+    result = runner.invoke(app, ["check", "v1.0.0", "--package-root", "src/acme_sd"])
+    assert result.exit_code == 1
+    assert "src/acme_sd" in result.output and "not found" in result.output
+
+
+def test_check_unknown_ref_is_named(demo):
+    """Review (upgraded): a mistyped ref must be reported as such."""
+    result = runner.invoke(app, ["check", "v9.9.9"])
+    assert result.exit_code == 1
+    assert "Unknown ref 'v9.9.9'" in result.output
+    assert "Traceback" not in result.output
+
+
+def test_check_unexpected_error_is_friendly(demo, monkeypatch):
+    """Review Important 1: no traceback for unexpected errors; bracket text is safe."""
+    _configure()
+
+    def _boom(*args, **kwargs):
+        raise RuntimeError("returned no canonical body [/x]")
+
+    monkeypatch.setattr(pipeline.agent, "run_analysis", _boom)
+    result = runner.invoke(app, ["check", "v1.0.0"])
+    assert result.exit_code == 1
+    assert "--debug" in result.output and "[/x]" in result.output
+    assert "Traceback" not in result.output
+
+
+def test_check_ctrl_c_keeps_ledger_and_undo_hint(demo, monkeypatch):
+    """Review Important 1: Ctrl+C mid-review must not lose what was already written."""
+    _configure()
+    _fake_analysis(monkeypatch)
+    from releaseminion import pipeline as p
+
+    original = p.agent.run_analysis
+
+    def _two_edits(items, tools, **kwargs):
+        analysis, verifier, tel = original(items, tools, **kwargs)
+        extra = analysis.edits[0].model_copy(update={
+            "edit_id": "E02", "target_file": "docs/cli.md",
+            "old_text": "# CLI", "new_text": "# CLI reference"})
+        analysis.edits.append(extra)
+        verifier.edits.append(verifier.edits[0].model_copy(update={"edit_id": "E02"}))
+        return analysis, verifier, tel
+
+    monkeypatch.setattr(p.agent, "run_analysis", _two_edits)
+    # "y" for the first fix, then end of input at the second prompt (= Ctrl+C/Abort).
+    result = runner.invoke(app, ["check", "v1.0.0"], input="y\n")
+    assert result.exit_code == 1
+    assert "Applied 1" in result.output and "git checkout --" in result.output
+    assert "Stopped." in result.output and "Unexpected" not in result.output
+    (ledger_file,) = list((demo / ".releaseminion" / "runs").glob("*/apply-ledger.json"))
+    assert '"applied"' in ledger_file.read_text(encoding="utf-8")

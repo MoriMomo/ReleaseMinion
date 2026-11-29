@@ -69,3 +69,16 @@ def test_setup_check_failure_is_friendly(home, monkeypatch):
     assert result.exit_code == 1
     assert "Provider check failed" in result.output
     assert "Traceback" not in result.output
+
+
+def test_setup_profile_failure_does_not_save_key(home, monkeypatch):
+    """Review Important 1: a failed setup must not leave a half-configured state."""
+    from releaseminion import setup_cmd
+
+    def _fail(cfg, home):
+        raise RuntimeError("OpenMinion config init failed: boom")
+
+    monkeypatch.setattr(setup_cmd, "write_openminion_profile", _fail)
+    result = runner.invoke(app, ["setup", "--no-check"], input="deepseek\n\nsk-test\n")
+    assert result.exit_code == 1 and "Setup failed" in result.output
+    assert load_user_config() is None

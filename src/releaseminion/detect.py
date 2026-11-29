@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import posixpath
 import re
 import subprocess
 import tomllib
@@ -13,6 +14,24 @@ _NO_TAG = (
     "No release tag found before HEAD. "
     "Run: releaseminion check <BASE>  (a tag, branch or commit)"
 )
+
+
+_NOT_PACKAGES = frozenset({"tests", "test", "docs", "doc", "examples", "example", "scripts",
+                           "benchmarks", "build", "dist", "tools"})
+
+
+def ensure_ref(repo: str, ref: str) -> str:
+    """Resolve ``ref`` to a commit, or raise a DetectError naming it."""
+    try:
+        return _commit(repo, ref)
+    except _GitError as exc:
+        raise DetectError(f"Unknown ref {ref!r} (not a tag, branch or commit here).") from exc
+
+
+def ensure_dir(repo: str, ref: str, path: str, option: str) -> None:
+    """A user-supplied --package-root / --docs-root must exist at ``ref``."""
+    if path not in (".", "") and not _exists_dir(repo, ref, path):
+        raise DetectError(f"{option} {path!r} not found at {ref}.")
 
 
 class DetectError(Exception):
@@ -77,29 +96,36 @@ def _pyproject(repo: str, ref: str) -> dict:
 
 def detect_package_root(repo: str, ref: str) -> str:
     data = _pyproject(repo, ref)
-    raw_name = str(data.get("project", {}).get("name", "") or "")
-    name = re.sub(r"[-.]", "_", raw_name.lower())
-    where = (
-        data.get("tool", {}).get("setuptools", {}).get("packages", {})
-        .get("find", {}).get("where", [])
-    )
+    tool = data.get("tool", {})
+    names = [str(data.get("project", {}).get("name", "") or ""),
+             str(tool.get("poetry", {}).get("name", "") or "")]
+    names = [re.sub(r"[-.]", "_", n.lower()) for n in names if n]
+    where = tool.get("setuptools", {}).get("packages", {}).get("find", {}).get("where", [])
     if isinstance(where, str):
         where = [where]
 
-    preferred: list[str] = []
-    if name:
-        preferred += [f"{w.strip('/')}/{name}" for w in where] + [f"src/{name}", name]
+    # Explicit declarations first (hatch wheel packages, poetry packages).
+    preferred = [str(p) for p in tool.get("hatch", {}).get("build", {}).get("targets", {})
+                 .get("wheel", {}).get("packages", [])]
+    for pkg in tool.get("poetry", {}).get("packages", []) or []:
+        if isinstance(pkg, dict) and pkg.get("include"):
+            preferred.append(f"{pkg.get('from', '.')}/{pkg['include']}")
+    for name in names:
+        preferred += [f"{w}/{name}" for w in where] + [f"src/{name}", name]
+    preferred = [posixpath.normpath(p.replace("\\", "/")) for p in preferred]
     found = [p for p in dict.fromkeys(preferred) if _has_init(repo, ref, p)]
     if len(found) == 1:
         return found[0]
 
     if not found:
-        listing = _git(repo, "ls-tree", "-r", "--name-only", ref, "src").splitlines() \
-            if _exists_dir(repo, ref, "src") else []
+        # Scan: top-level packages (not tests/docs/...) and src/<pkg>.
+        listing = _git(repo, "ls-tree", "-r", "--name-only", ref).splitlines()
         found = sorted({
-            str(Path(p).parent).replace("\\", "/")
+            posixpath.dirname(p)
             for p in listing
-            if p.count("/") == 2 and p.endswith("/__init__.py")
+            if p.endswith("/__init__.py")
+            and (p.count("/") == 1 and p.split("/")[0] not in _NOT_PACKAGES
+                 or p.count("/") == 2 and p.startswith("src/"))
         })
         if len(found) == 1:
             return found[0]

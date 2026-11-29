@@ -145,6 +145,7 @@ def run_apply(
     confirm: Callable[[str], bool],
     max_model_requests: int,
     strict: bool = True,
+    ledger: dict[str, str] | None = None,
 ) -> tuple[dict[str, str], str]:
     """Apply a run's accepted edits. Returns ``(ledger, mode)``.
 
@@ -160,10 +161,12 @@ def run_apply(
     dirty = check_preconditions(
         repo, bundle.head_commit, sorted({e.target_file for e in edits.values()}), strict=strict
     )
-    ledger: dict[str, str] = {
+    # A caller-owned ledger survives a crash or Ctrl+C mid-run (check writes it).
+    ledger = ledger if ledger is not None else {}
+    ledger.update({
         edit_id: "skipped: file has local changes"
         for edit_id, edit in edits.items() if edit.target_file in dirty
-    }
+    })
     edits = {edit_id: edit for edit_id, edit in edits.items() if edit_id not in ledger}
     if not edits:
         return ledger, "all_skipped"

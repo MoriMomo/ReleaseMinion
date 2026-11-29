@@ -112,3 +112,24 @@ def test_ensure_excluded_idempotent(tmp_path):
     text = (repo / ".git" / "info" / "exclude").read_text(encoding="utf-8")
     assert text.count(".releaseminion/") == 1
     assert not (repo / ".gitignore").exists()
+
+
+def test_detect_where_dot_not_ambiguous(tmp_path):
+    """Review Important 2: where=["."] produced './mypkg' and 'mypkg'."""
+    files = {"pyproject.toml": '[project]\nname = "mypkg"\n[tool.setuptools.packages.find]\nwhere = ["."]\n',
+             "mypkg/__init__.py": ""}
+    assert detect_package_root(str(_py_repo(tmp_path, files)), "HEAD") == "mypkg"
+
+
+def test_detect_poetry_flat_layout(tmp_path):
+    """Review Important 3: classic Poetry projects have no [project] table."""
+    files = {"pyproject.toml": '[tool.poetry]\nname = "acme-tool"\n', "acme_tool/__init__.py": "",
+             "tests/__init__.py": ""}
+    assert detect_package_root(str(_py_repo(tmp_path, files)), "HEAD") == "acme_tool"
+
+
+def test_detect_import_name_differs_from_dist_name(tmp_path):
+    """Review Important 3: beautifulsoup4 -> bs4/ (single top-level package)."""
+    files = {"pyproject.toml": '[project]\nname = "beautifulsoup4"\n', "bs4/__init__.py": "",
+             "tests/__init__.py": "", "docs/conf.py": ""}
+    assert detect_package_root(str(_py_repo(tmp_path, files)), "HEAD") == "bs4"

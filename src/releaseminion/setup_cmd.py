@@ -101,12 +101,13 @@ def setup_cmd(
 
     cfg = UserConfig(provider=provider, base_url=base_url, model=model,
                      key_env=preset.key_env, api_key=api_key)
-    path = save_user_config(cfg, home)
     try:
-        write_openminion_profile(cfg, home)
-    except RuntimeError as exc:
-        _console.print(f"[red]Setup failed:[/red] {exc}")
+        write_openminion_profile(cfg, home)  # first: never save a key without a profile
+    except Exception as exc:
+        _console.print("[red]Setup failed:[/red] ", end="")
+        _console.print(str(exc), markup=False)
         raise typer.Exit(code=1) from exc
+    path = save_user_config(cfg, home)
     _console.print(f"Saved {path}")
 
     if check:

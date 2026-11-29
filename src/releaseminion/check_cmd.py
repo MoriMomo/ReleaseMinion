@@ -18,8 +18,13 @@ _console = Console()
 def _fail(message: str, exc: BaseException, debug: bool) -> None:
     if debug:
         raise exc
-    _console.print(f"[red]{message}[/red]")
+    _console.print(message, style="red", markup=False, highlight=False)
     raise typer.Exit(code=1) from exc
+
+
+def _unexpected(exc: BaseException, debug: bool) -> None:
+    _fail(f"Unexpected error: {type(exc).__name__}: {exc}  (re-run with --debug for details)",
+          exc, debug)
 
 
 def _print_offline_findings(bundle) -> None:
@@ -56,7 +61,9 @@ def check(
         default_base,
         detect_docs_root,
         detect_package_root,
+        ensure_dir,
         ensure_excluded,
+        ensure_ref,
         repo_root,
     )
     from .pipeline import analyze_run, findings_table, prepare_run
@@ -68,7 +75,13 @@ def check(
     try:
         root = repo_root(repo or Path.cwd())
         repo_s = str(root)
+        ensure_ref(repo_s, head)
         base = base or default_base(repo_s, head)
+        ensure_ref(repo_s, base)
+        if package_root:
+            ensure_dir(repo_s, head, package_root, "--package-root")
+        if docs_root:
+            ensure_dir(repo_s, head, docs_root, "--docs-root")
         package_root = package_root or detect_package_root(repo_s, head)
         docs_root = docs_root or detect_docs_root(repo_s, head)
         bundle = prepare_run(repo_s, base, head, package_root=package_root,
@@ -77,6 +90,8 @@ def check(
         _fail(str(exc), exc, debug)
     except _GitError as exc:
         _fail(f"git error: {exc}", exc, debug)
+    except Exception as exc:  # noqa: BLE001 - never a traceback for users
+        _unexpected(exc, debug)
 
     run_dir = root / ".releaseminion" / "runs" / bundle.run_id
     ensure_excluded(repo_s)
@@ -111,6 +126,8 @@ def check(
         saved = run_dir / "failed_reply.txt"
         saved.write_text(exc.raw_text or "", encoding="utf-8")
         _fail(f"The AI returned an unreadable answer; saved to {saved}. Try again.", exc, debug)
+    except Exception as exc:  # noqa: BLE001
+        _unexpected(exc, debug)
 
     write_run(run_dir, bundle)
     fixes = bundle.merged.accepted_edits
@@ -126,20 +143,35 @@ def check(
         return
 
     review = InlineReview(console=_console)
+    ledger: dict[str, str] = {}  # owned here so a crash or Ctrl+C keeps the record
+    mode, failure = "interrupted", None
     try:
-        ledger, mode = run_apply(run_dir, repo_s, agent_id="releaseminion", confirm=review,
-                                 max_model_requests=max_model_requests, strict=False)
-    except ApplyError as exc:
-        _fail(str(exc), exc, debug)
-    (run_dir / "apply-ledger.json").write_text(
-        json.dumps({"mode": mode, "ledger": ledger}, indent=2), encoding="utf-8"
-    )
+        ledger_out, mode = run_apply(run_dir, repo_s, agent_id="releaseminion", confirm=review,
+                                     max_model_requests=max_model_requests, strict=False,
+                                     ledger=ledger)
+        ledger = ledger_out
+    except (Exception, KeyboardInterrupt) as exc:  # noqa: BLE001
+        failure = exc
+    finally:
+        (run_dir / "apply-ledger.json").write_text(
+            json.dumps({"mode": mode, "ledger": ledger}, indent=2), encoding="utf-8"
+        )
+        _print_apply_summary(fixes, ledger)
+    if failure is not None:
+        if isinstance(failure, ApplyError):
+            _fail(str(failure), failure, debug)
+        if isinstance(failure, (KeyboardInterrupt, typer.Abort)):
+            _fail("Stopped.", failure, debug)
+        _unexpected(failure, debug)
+
+
+def _print_apply_summary(fixes, ledger: dict[str, str]) -> None:
     applied = [e for e in fixes if ledger.get(e.edit_id) == "applied"]
-    files = " ".join(sorted({e.target_file for e in applied}))
     _console.print(f"Applied {len(applied)}, skipped {len(fixes) - len(applied)}.")
     for edit in fixes:
         status = ledger.get(edit.edit_id, "not attempted")
         if status not in {"applied", "denied"}:
-            _console.print(f"  {edit.edit_id} {edit.target_file}: {status}")
+            _console.print(f"  {edit.edit_id} {edit.target_file}: {status}", markup=False)
     if applied:
-        _console.print(f"Review with: git diff   Undo with: git checkout -- {files}")
+        files = " ".join(f'"{f}"' if " " in f else f for f in sorted({e.target_file for e in applied}))
+        _console.print(f"Review with: git diff   Undo with: git checkout -- {files}", markup=False)
