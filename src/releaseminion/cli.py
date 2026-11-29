@@ -237,75 +237,44 @@ def analyze(
     as_json: bool = typer.Option(False, "--json", help="Print merged result as JSON."),
 ) -> None:
     """Find code-vs-docs drift, draft fixes with the agent, verify, write artifacts."""
+    from openminion import AgentOutputValidationError, ProviderError, TurnTimeoutError
+
     from . import agent as _agent
-    from .artifacts import RunBundle, new_run_id, write_run
-    from .collectors import _git, _read_blobs
-    from .crosscheck import collect_doc_texts, cross_check
-    from .doc_tools import gather_evidence, make_read_tools
-    from .merge import MergedResult, merge
-    from .patcher import build_patch
-    from .schemas import build_items
+    from .artifacts import write_run
+    from .pipeline import analyze_run, findings_table, prepare_run
 
     scope = CollectorScopeConfig(
         max_findings=max_findings, max_model_requests=max_model_requests
     )
     try:
-        base_facts = collect_ref_facts(repo, base, package_root=package_root, docs_root=docs_root)
-        head_facts = collect_ref_facts(repo, head, package_root=package_root, docs_root=docs_root)
-        head_commit = _git(repo, "rev-parse", f"{head}^{{commit}}").strip()
-        report = compute_drift(base_facts, head_facts, max_findings=scope.max_findings)
-        head_docs = collect_doc_texts(repo, head, docs_root)
+        bundle = prepare_run(repo, base, head, package_root=package_root,
+                             docs_root=docs_root, max_findings=scope.max_findings)
     except _GitError as exc:
         _console.print(f"[red]git error:[/red] {exc}")
         raise typer.Exit(code=1) from exc
+    run_id, items = bundle.run_id, bundle.items
 
-    items = build_items(report, cross_check(report, head_facts, head_docs))
-    for item in items:
-        item.evidence = gather_evidence(repo, base, head, item, package_root, head_docs)
-    run_id = new_run_id()
-    bundle = RunBundle(
-        run_id=run_id, repo=str(Path(repo).resolve()), base_ref=base, head_ref=head,
-        head_commit=head_commit, drift=report, items=items, merged=MergedResult(items=items),
-    )
-
-    if items:
-        from openminion import (
-            AgentOutputValidationError,
-            ProviderError,
-            TurnTimeoutError,
-        )
-
-        tools = make_read_tools(repo, base, head, package_root, docs_root)
-        try:
-            analysis, verifier, telemetry = _agent.run_analysis(
-                items, tools, agent_id=agent_id, session_id=f"releaseminion-{run_id}",
-                verify=verify, max_model_requests=scope.max_model_requests,
-            )
-        except _agent.ModelRequestBudgetError as exc:
-            _console.print(f"[red]budget exceeded:[/red] {exc}")
-            raise typer.Exit(code=1) from exc
-        except TurnTimeoutError as exc:
-            _console.print(f"[red]agent run timed out:[/red] {exc}")
-            raise typer.Exit(code=1) from exc
-        except AgentOutputValidationError as exc:
-            failed = out / run_id
-            failed.mkdir(parents=True, exist_ok=True)
-            (failed / "failed_reply.txt").write_text(exc.raw_text or "", encoding="utf-8")
-            _console.print("[yellow]model returned non-schema output:[/yellow]")
-            _console.print(exc.raw_text)
-            _console.print(f"Full reply saved: {failed / 'failed_reply.txt'}")
-            raise typer.Exit(code=2) from exc
-        except ProviderError as exc:
-            _console.print(f"[red]provider error:[/red] {exc.code}: {exc.message}")
-            raise typer.Exit(code=1) from exc
-
-        merged = merge(items, analysis, verifier)
-        targets = sorted({e.target_file for e in merged.accepted_edits})
-        patch, rejected = build_patch(merged.accepted_edits, _read_blobs(repo, head, targets))
-        merged.dropped.update(rejected)
-        merged.accepted_edits = [e for e in merged.accepted_edits if e.edit_id not in rejected]
-        bundle.analysis, bundle.verifier, bundle.merged = analysis, verifier, merged
-        bundle.patch, bundle.telemetry = patch, telemetry
+    try:
+        bundle = analyze_run(bundle, package_root=package_root, docs_root=docs_root,
+                             agent_id=agent_id, verify=verify,
+                             max_model_requests=scope.max_model_requests)
+    except _agent.ModelRequestBudgetError as exc:
+        _console.print(f"[red]budget exceeded:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+    except TurnTimeoutError as exc:
+        _console.print(f"[red]agent run timed out:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+    except AgentOutputValidationError as exc:
+        failed = out / run_id
+        failed.mkdir(parents=True, exist_ok=True)
+        (failed / "failed_reply.txt").write_text(exc.raw_text or "", encoding="utf-8")
+        _console.print("[yellow]model returned non-schema output:[/yellow]")
+        _console.print(exc.raw_text)
+        _console.print(f"Full reply saved: {failed / 'failed_reply.txt'}")
+        raise typer.Exit(code=2) from exc
+    except ProviderError as exc:
+        _console.print(f"[red]provider error:[/red] {exc.code}: {exc.message}")
+        raise typer.Exit(code=1) from exc
 
     run_dir = out / run_id
     write_run(run_dir, bundle)
@@ -316,21 +285,7 @@ def analyze(
     if not items:
         _console.print(f"[green]no drift[/green] between {base} and {head}. Run: {run_dir}")
         return
-    verdicts = {v.finding_id: v.verdict for v in (bundle.verifier.findings if bundle.verifier else [])}
-    severity = {a.finding_id: a.severity for a in bundle.merged.assessments}
-    edit_count: dict[str, int] = {}
-    for e in bundle.merged.accepted_edits:
-        edit_count[e.finding_id] = edit_count.get(e.finding_id, 0) + 1
-    table = Table(title=f"Analysis {base} -> {head}  (run {run_id})")
-    for column in ("ID", "Surface", "Change", "Symbol", "Doc status", "Severity", "Verifier", "Edits"):
-        table.add_column(column)
-    for item in items:
-        table.add_row(
-            item.finding_id, item.surface, item.change, item.symbol, item.kind or "-",
-            severity.get(item.finding_id, "-"), verdicts.get(item.finding_id, "unverified"),
-            str(edit_count.get(item.finding_id, 0)),
-        )
-    _console.print(table)
+    _console.print(findings_table(bundle, f"Analysis {base} -> {head}  (run {run_id})"))
     _console.print(
         f"{len(bundle.merged.accepted_edits)} edit(s) ready, {len(bundle.merged.dropped)} dropped. "
         f"Artifacts: {run_dir}"
