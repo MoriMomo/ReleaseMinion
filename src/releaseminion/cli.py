@@ -344,6 +344,11 @@ def apply(
     raise typer.Exit(code=0 if ok else 1)
 
 
+from .setup_cmd import setup_cmd
+
+app.command(name="setup")(setup_cmd)
+
+
 def main() -> None:
     app()
 
