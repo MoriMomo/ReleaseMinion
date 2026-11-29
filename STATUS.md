@@ -1,6 +1,6 @@
 # Status
 
-**Active** — v0.1.0, built on `openminion==0.1.24`.
+**Active** — v0.2.0, built on `openminion==0.1.24`. Use `releaseminion setup` and then `releaseminion check`.
 
 ## Works
 - Offline `collect` / `drift`, and the code-vs-docs cross-check (about 0.2 s on the OpenMinion repo).
@@ -15,5 +15,6 @@
 - **Portal not tested.** Cortensor Portal mode is untested because access is pending.
 
 ## Roadmap
+- GitHub bot: run `check` on pull requests and post fixes as suggested changes.
 - Portal (`cortensor-portal`) live run, once access is granted.
 - Fix PRs upstream for acknowledged findings.

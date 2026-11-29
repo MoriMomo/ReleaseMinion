@@ -10,6 +10,44 @@ An OpenMinion agent drafts the fixes as structured edits. A verifier subagent ca
 
 The model never sees raw git diffs, only bounded, structured facts.
 
+## Quick start
+
+```powershell
+pipx install git+https://github.com/MoriMomo/ReleaseMinion
+releaseminion setup          # once: pick DeepSeek / OpenAI / Groq / other, paste your API key
+cd my-project
+releaseminion check          # docs problems since your last release tag; approve fixes one by one
+```
+
+If you don't have `pipx`, use `pip install git+https://github.com/MoriMomo/ReleaseMinion` inside any virtual environment.
+
+What `check` does:
+1. **Finds your repo, last release tag and package automatically.** It reads them from git and `pyproject.toml`, and it works from any subfolder.
+2. **Lists every place your docs no longer match your code,** with file and line. This step needs no API key.
+3. **Drafts a fix for each problem** with AI and has a second agent verify it.
+4. **Shows each fix as a diff.** You answer `y` (apply), `n` (skip), `a` (apply all remaining) or `q` (quit). Nothing is written without your answer.
+5. **Prints how to review and undo** (`git diff`, `git checkout -- <files>`).
+
+Useful options:
+- `releaseminion check v1.2.0`: compare against a specific tag.
+- `--dry-run`: report and save the patch without writing.
+- `--no-verify`: skip the verifier, which is faster.
+
+Run details are saved in `.releaseminion/runs/` inside your repo. That folder is hidden from git through `.git/info/exclude`, so your `.gitignore` isn't touched. Your key lives only in `~/.releaseminion/config.env`.
+
+**Try it without a project.** This creates a small demo SDK with deliberately stale docs:
+```powershell
+python -m releaseminion.demo_repo demo-repo
+cd demo-repo
+releaseminion check v1.0.0
+```
+
+---
+
+# Advanced (hackathon / power users)
+
+The commands below are the building blocks `check` uses. They read `.env` (via `run.bat`) and a repo-local `.openminion-runtime`.
+
 ## Architecture
 
 ```
